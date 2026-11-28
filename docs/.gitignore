@@ -1,0 +1,9 @@
+# Generated files
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Build artifacts
+build/
+dist/

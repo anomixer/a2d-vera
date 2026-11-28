@@ -6,3 +6,14 @@ mount
 
 # OS-specific files
 .DS_Store
+
+# vera-mirror disposable build workspace (recreated by build.py)
+vera-mirror/build/
+# Python bytecode cache
+__pycache__/
+
+# vera-sd: raw and archived SD-card images (the .zip fixture is tracked;
+# the raw image is rebuilt with verasdtool's verasd.mjs)
+vera-sd/VeraSD-IFS-ProDOS.img
+vera-sd/VeraSD-IFS-ProDOS.img.7z
+vera-sd/VeraSD-IFS-ProDOS.img.gz

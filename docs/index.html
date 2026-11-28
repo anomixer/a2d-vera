@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>a2d-vera — Apple II DeskTop on a VERA card</title>
+<meta name="description" content="Apple II DeskTop paired with a VERA card gains two applications: a 640×480 VGA second display (vera-mirror) and SD-card storage as a ProDOS volume (vera-sd). Both boot in Apple2TS straight from this repository." />
+<link rel="canonical" href="https://anomixer.github.io/a2d-vera/" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="a2d-vera — Apple II DeskTop on a VERA card" />
+<meta property="og:description" content="Apple II DeskTop paired with a VERA card: a 640×480 second display (vera-mirror) and SD-card storage as a ProDOS volume (vera-sd). Both boot in Apple2TS." />
+<meta property="og:url" content="https://anomixer.github.io/a2d-vera/" />
+<meta property="og:image" content="https://anomixer.github.io/a2d-vera/assets/vera-mirror.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="theme-color" content="#07070c" />
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="./">
+      <img src="assets/logo.svg" alt="" width="30" height="30" />
+      <span>A2D-VERA<small>Apple II · VERA card</small></span>
+    </a>
+    <nav class="nav" aria-label="Page sections">
+      <a class="play" href="#disks">Play</a>
+      <a href="#mirror">Mirror</a>
+      <a href="#sd">SD card</a>
+      <a href="#how">How it works</a>
+      <a href="#build">Build</a>
+      <a class="gh" href="https://github.com/anomixer/a2d-vera">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow"><span class="dot"></span>A2DeskTop · VERA card · pure 6502</p>
+        <h1>A2DeskTop, meet the <span class="grad">VERA</span> card.</h1>
+        <p class="lede">
+          Apple II DeskTop is the classic GUI for the 8-bit Apple II. Pair it with a VERA card
+          and it gains two applications: <strong>vera-mirror</strong> mirrors the 560×192 DHGR
+          desktop onto the card's <strong>640×480 VGA output</strong> — a second display — and
+          <strong>vera-sd</strong> mounts the card's SD slot as a <strong>ProDOS volume</strong> —
+          an SD drive for A2DeskTop. Both in pure 6502; both boot here, in your browser.
+        </p>
+
+        <div class="cta">
+          <a class="btn primary" href="https://apple2ts.com/?theme=dark&amp;speed=fast&amp;slot2=vera&amp;tab=vera#https://raw.githubusercontent.com/anomixer/a2d-vera/vera/vera-mirror/images/A2D-vera-mirror.hdv" target="_blank" rel="noopener">
+            ▶ Run vera-mirror.hdv <span class="tag">Apple2TS</span>
+          </a>
+          <a class="btn secondary" href="https://apple2ts.com/?speed=fast&amp;theme=dark&amp;slot2=vera&amp;s2d1=https://raw.githubusercontent.com/anomixer/verasdtool/master/VeraSD-IFS-ProDOS.img.zip#https://github.com/anomixer/verasdtool/releases/latest/download/VeraSD-IFS-ProDOS.po" target="_blank" rel="noopener">
+            ▶ Run vera-sd <span class="tag">Apple2TS</span>
+          </a>
+        </div>
+
+        <ul class="stats">
+          <li><b>2</b> <span>applications</span></li>
+          <li><b>640×480</b> <span>VGA output</span></li>
+          <li><b>65,535</b> <span>ProDOS blocks</span></li>
+          <li><b>13,440</b> <span>bytes per frame</span></li>
+        </ul>
+
+        <p class="hint">
+          Opens Apple2TS in a new tab with the disk streamed from GitHub — VERA already
+          in slot 2; vera-sd also mounts the 32 MiB SD-card fixture. The first boot pulls the
+          image from GitHub, so give it a few seconds. Click the emulator once for keyboard
+          focus and audio.
+        </p>
+      </div>
+
+      <figure class="hero-shot">
+        <img src="assets/vera-mirror.png" alt="Apple2TS running vera-mirror: the native DHGR A2DeskTop screen on the left and the VERA 640×480 mirror on the right, both showing the About This Apple II window" width="1540" height="841" />
+        <figcaption><span>A2D-vera-mirror.hdv — Apple2TS</span><b>DHGR left · VERA right</b></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="disks">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">The two applications</p>
+        <h2>A second display, and a second drive</h2>
+        <p>
+          One repo, two A2DeskTop disks — each pairing the classic GUI with a different VERA
+          application. Both are bootable ProDOS volumes for the card in slot 2; they run straight
+          from the image, or from a directory on your own ProDOS disk.
+        </p>
+      </div>
+
+      <div class="image-grid">
+        <article class="image-card">
+          <div class="image-card-head">
+            <h3>vera-mirror.hdv</h3>
+            <span class="size">800K · HDV</span>
+          </div>
+          <figure>
+            <img src="assets/vera-mirror.png" alt="The About This Apple II window drawn twice: once on the Apple II DHGR screen and once on the VERA 640×480 output" width="1540" height="841" loading="lazy" />
+            <figcaption>About This Apple II · DHGR and VERA side by side</figcaption>
+          </figure>
+          <div class="image-card-body">
+            <p>
+              Mirrors the Apple II DeskTop display to the VERA card in real time: every menu,
+              window and desk accessory DeskTop draws on DHGR is blitted to the card's
+              640×480 VGA output. The driver lives in aux memory, the helpers in language-card
+              bank 1, and the startup frame is pixel-verified for all 192 DHGR rows.
+            </p>
+            <ul class="tags">
+              <li>DHGR → VERA</li><li>640×480 VGA</li><li>aux + LC resident</li><li>pixel-verified</li>
+            </ul>
+          </div>
+          <div class="image-card-actions">
+            <a class="btn primary" href="https://apple2ts.com/?theme=dark&amp;speed=fast&amp;slot2=vera&amp;tab=vera#https://raw.githubusercontent.com/anomixer/a2d-vera/vera/vera-mirror/images/A2D-vera-mirror.hdv" target="_blank" rel="noopener">Boot in Apple2TS</a>
+            <a class="btn flat" href="https://github.com/anomixer/a2d-vera/blob/vera/vera-mirror/AGENTS.md">Engineering log</a>
+          </div>
+        </article>
+
+        <article class="image-card">
+          <div class="image-card-head">
+            <h3>A2-Desktop-1.5-en_800k-VeraSD.2mg</h3>
+            <span class="size">800K · 2MG</span>
+          </div>
+          <figure>
+            <img src="assets/vera-sd.png" alt="Apple II DeskTop with a window on the Verasd volume: ProDOS, Clock.system, DeskTop.system, Modules and other root files" width="1112" height="962" loading="lazy" />
+            <figcaption>A2DeskTop 1.5 · the Verasd volume mounted</figcaption>
+          </figure>
+          <div class="image-card-body">
+            <p>
+              The VeraSD ProDOS IFS installer rides the boot chain ahead of A2DeskTop: it installs
+              the SD block driver, mounts the card as a normal ProDOS volume of up to 65,535
+              blocks, then hands off — success or failure. The A2DeskTop 1.5 files stay
+              byte-identical; nothing in the original distribution is patched.
+            </p>
+            <ul class="tags">
+              <li>VeraSD IFS</li><li>65,535 blocks</li><li>boot chain</li><li>stock a2d</li>
+            </ul>
+          </div>
+          <div class="image-card-actions">
+            <a class="btn primary" href="https://apple2ts.com/?speed=fast&amp;theme=dark&amp;slot2=vera&amp;s2d1=https://raw.githubusercontent.com/anomixer/verasdtool/master/VeraSD-IFS-ProDOS.img.zip#https://github.com/anomixer/verasdtool/releases/latest/download/VeraSD-IFS-ProDOS.po" target="_blank" rel="noopener">Boot in Apple2TS</a>
+            <a class="btn flat" href="https://github.com/anomixer/a2d-vera/blob/vera/vera-sd/AGENTS.md">Rebuild notes</a>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule" />
+
+  <section id="mirror">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">vera-mirror · verification status</p>
+        <h2>The desktop, painted twice</h2>
+        <p>
+          A2DeskTop draws on the DHGR graphics page; the driver re-packs every 560-pixel row into
+          70 contiguous bytes and streams the framebuffer to VERA's layer 0 — a 1bpp bitmap the
+          composer scales to 640×480. What is proven so far:
+        </p>
+      </div>
+
+      <div class="table-panel">
+        <div class="table-scroll">
+          <table class="tracks">
+            <caption>Mirroring verification status</caption>
+            <thead>
+              <tr><th scope="col">#</th><th scope="col">Surface</th><th scope="col">Verified by</th><th scope="col">Result</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="num">01</td><td class="title">Startup frame</td><td class="fmt">Pixel compare</td><td class="res"><b>Pass</b> — all 192 DHGR rows match the VERA capture</td></tr>
+              <tr><td class="num">02</td><td class="title">Volume window</td><td class="fmt">Headless repro</td><td class="res"><b>Pass</b> — opens with 22 blits and no BRK</td></tr>
+              <tr><td class="num">03</td><td class="title">Control Panel</td><td class="fmt">Interactive</td><td class="res"><b>Pass</b> — opens on Apple2TS and reaches VERA</td></tr>
+              <tr><td class="num">04</td><td class="title">Menu bar</td><td class="fmt">Headless repro</td><td class="res"><b>Pass</b> — blits without a fault; appearance not yet pixel-verified</td></tr>
+              <tr><td class="num">05</td><td class="title">GR / HGR programs</td><td class="fmt">—</td><td class="res"><em>Limits</em> — only DHGR is mirrored; 40-column output is not captured</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <p class="table-note">
+        <span>Mirroring is dirty-flag driven, so the VERA image can lag or skip intermediate frames
+        relative to the Apple II screen. The VERA build relocates <code>GetTickCount</code> into the
+        shared language-card segment to keep the overlay-sensitive main segment within its address
+        limit.</span>
+        <a href="https://github.com/anomixer/a2d-vera/blob/vera/vera-mirror/AGENTS.md">The full engineering log ↗</a>
+      </p>
+    </div>
+  </section>
+
+  <hr class="rule" />
+
+  <section id="sd">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">vera-sd · boot chain</p>
+        <h2>Three .SYSTEM files, in this order</h2>
+        <p>
+          ProDOS runs the root <code>.SYSTEM</code> files of the boot volume in directory order.
+          The VeraSD installer hands off to the next <code>.SYSTEM</code> on both success and
+          failure, so a missing or failing card still reaches the desktop.
+        </p>
+      </div>
+
+      <div class="two-col">
+        <ul class="keys" aria-label="Boot chain order">
+          <li><span><kbd>1</kbd> CLOCK.SYSTEM</span><span class="combo">Sets the date and time — a verified runner ahead of the driver</span></li>
+          <li><span><kbd>2</kbd> VERASD.SYSTEM</span><span class="combo">Installs the IFS driver, mounts the card, hands off either way</span></li>
+          <li><span><kbd>3</kbd> DESKTOP.SYSTEM</span><span class="combo">A2DeskTop 1.5 opens with the SD volume already mounted</span></li>
+        </ul>
+
+        <aside class="panel">
+          <h3>The order is load-bearing</h3>
+          <p>
+            The boot directory order is intentional — do not sort it alphabetically. Cadius
+            <code>CATALOG</code> output is alphabetized and does not prove boot order; verify with
+            <code>CHECKVOLUME</code> and inspect the physical root directory.
+          </p>
+          <p>
+            The companion 32 MiB image, <code>VeraSD-IFS-ProDOS.img</code>, is the SD-card fixture:
+            a raw ProDOS volume of 65,535 blocks. Write it to a real card for hardware, or mount
+            it in slot 2 for the emulator.
+          </p>
+          <div class="status-line" role="group" aria-label="Installer output">
+            <span><b>VERASD INSTALLED</b></span>
+            <span>CATALOG /VERASD → 65,535 blocks</span>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule" />
+
+  <section id="how">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Under the hood</p>
+        <h2>Everything is 6502, MGTK and ProDOS MLI</h2>
+        <p>
+          No patched emulator features and no host-side driver: the same binaries run on a real
+          Apple IIe with a VERA card. The hard-won details below are why the disks work on both
+          emulators and hardware.
+        </p>
+      </div>
+
+      <div class="feat-grid">
+        <article class="feat">
+          <span class="tag">Blit</span>
+          <h3>13,440 bytes per refresh</h3>
+          <p>
+            Each DHGR scanline interleaves 40 AUX and 40 MAIN seven-bit bytes; the blitter
+            re-packs every 560-pixel row into 70 contiguous bytes. VERA layer 0 is a 1bpp,
+            640-pixel-wide bitmap at <code>$00000</code> with an 80-byte stride, and the composer
+            scales it to 640×480.
+          </p>
+        </article>
+        <article class="feat">
+          <span class="tag">Memory</span>
+          <h3>Below $E000, always</h3>
+          <p>
+            The driver lives in aux RAM and its helpers in LC bank 1 — <code>$E000–$FFFF</code> of
+            the language-card window is A2DeskTop's <code>icon_entries</code> heap, and a routine
+            emitted there is overwritten the first time a window opens. Build-time
+            <code>.assert</code>s make the collision impossible to reintroduce silently.
+          </p>
+        </article>
+        <article class="feat">
+          <span class="tag">Soft switches</span>
+          <h3>Snapshot, blit, restore</h3>
+          <p>
+            <code>vera_blit</code> reads <code>RD80STORE</code> and <code>RDPAGE2</code> before
+            touching the framebuffer and puts both back after. A leftover SET80STORE once
+            redirected ProDOS MLI buffer writes into aux RAM and crashed the machine — the caller's
+            soft-switch state belongs to the caller.
+          </p>
+        </article>
+        <article class="feat">
+          <span class="tag">Presentation</span>
+          <h3>Dirty flags, not timers</h3>
+          <p>
+            Events mark the frame dirty; <code>SystemTask</code> flushes it through
+            <code>vera_present</code>, so nested modal loops — scrollbar drags, dialogs, disk
+            access — repaint too. MGTK's <code>MenuSelect</code> hooks blit the dropdown while it
+            is open, because VERA never captures a menu that was already erased.
+          </p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule" />
+
+  <section id="build">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Build it</p>
+        <h2>A pristine a2d checkout is the only input</h2>
+        <p>
+          vera-mirror overlays its own sources onto an unmodified a2d tree and rebuilds the
+          A2DeskTop module; vera-sd is an integration artifact patched with Cadius. The original
+          A2DeskTop sources are never changed.
+        </p>
+      </div>
+
+      <pre class="code"><span class="c">REM vera-mirror needs cc65 + Python and an original a2d checkout</span>
+git clone https://github.com/anomixer/a2d-vera
+cd a2d-vera
+git checkout vera
+
+<span class="c">REM 800K HDV with the VERA driver injected</span>
+<span class="p">make</span> -C vera-mirror build
+<span class="c">REM or: python vera-mirror/build.py --source c:/path/to/original/a2d</span>
+
+<span class="c">REM vera-sd: rebuild the installer with Node (verasdtool), then Cadius</span>
+<span class="p">node</span> src\verasd-prodos\verasd.mjs
+<span class="p">cadius</span> REPLACEFILE vera-sd\A2-Desktop-1.5-en_800k-VeraSD.2mg /A2.DeskTop vera-sd\VERASD.SYSTEM#FF2000</pre>
+
+      <ul class="build-notes">
+        <li>Generated intermediates stay under <code>vera-mirror/build/workspace</code>; the packaged image is <code>vera-mirror/images/A2D-vera-mirror.hdv</code>. Close AppleWin before rebuilding if that image is mounted.</li>
+        <li>Check the linker map after any code change — resident segment padding is small (aux <code>$0044</code>, main <code>$0021</code>, LC <code>$0009</code>).</li>
+        <li>The <code>images/A2DeskTop-base.*</code> volumes are build inputs, not outputs — do not delete them.</li>
+        <li>Use Cadius for image surgery, not hand-written Python: hand-rolled directory entries once corrupted <code>$0400–$07FF</code> of the volume and produced an image that would not boot.</li>
+      </ul>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-links">
+        <a href="https://github.com/anomixer/a2d-vera">Source on GitHub ↗</a>
+        <a href="https://github.com/anomixer/a2d-vera/blob/vera/vera-mirror/AGENTS.md">vera-mirror log ↗</a>
+        <a href="https://github.com/anomixer/a2d-vera/blob/vera/vera-sd/AGENTS.md">vera-sd notes ↗</a>
+        <a href="https://github.com/a2stuff/a2d">Upstream a2d ↗</a>
+        <a href="https://anomixer.github.io/verasdtool/">VeraSDTool ↗</a>
+        <a href="https://apple2ts.com/">Apple2TS ↗</a>
+        <a href="https://github.com/fvdhoef/vera-module">VERA module ↗</a>
+      </div>
+      <div>Built with cc65, Cadius and a pristine a2d tree</div>
+    </div>
+    <p class="credits">
+      Apple II DeskTop began life as Mouse Desk by Version Soft and was licensed by Apple Computer
+      as the IIgs launch system software; these disks build on the
+      <a href="https://github.com/a2stuff/a2d">a2stuff/a2d</a> disassembly. VERA is
+      <a href="https://github.com/fvdhoef/vera-module">Frank van den Hoef</a>’s FPGA video and audio
+      board for the Commander X16; the browser that boots every disk on this page is
+      <a href="https://apple2ts.com/">Apple2TS</a> by Chris Torrence and contributors, and the
+      VeraSD ProDOS IFS driver ships from the sibling
+      <a href="https://anomixer.github.io/verasdtool/">verasdtool</a> project. The two disks and
+      this site are fan work for the Apple II retro-computing community.
+    </p>
+  </div>
+</footer>
+
+</body>
+</html>

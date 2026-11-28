@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="a2d-vera mirrored-desktop mark">
+  <defs>
+    <linearGradient id="mirror" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff3ea5"/>
+      <stop offset=".55" stop-color="#ffc45c"/>
+      <stop offset="1" stop-color="#39d5ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="46" height="46" rx="11" fill="#0d0d16" stroke="#2b2b45"/>
+  <g fill="none" stroke="url(#mirror)" stroke-width="2.4">
+    <rect x="20" y="11" width="17" height="12" rx="2.5" opacity=".55"/>
+    <line x1="20" y1="15.5" x2="37" y2="15.5" opacity=".55"/>
+    <rect x="11" y="21" width="19" height="15" rx="2.5"/>
+    <line x1="11" y1="26" x2="30" y2="26"/>
+  </g>
+  <g fill="url(#mirror)">
+    <rect x="14" y="29.5" width="6" height="3.6" rx="1"/>
+    <rect x="22" y="29.5" width="6" height="3.6" rx="1" opacity=".45"/>
+  </g>
+</svg>
