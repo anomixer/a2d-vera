@@ -80,8 +80,13 @@
 str_volume_type_unknown:
         PASCAL_STRING res_string_volume_type_unknown
 
-trash_name:
-        PASCAL_STRING res_string_trash_icon_name
+trash_icon_template:
+        DEFINE_ICON_ENTRY \
+          kIconEntryFlagsDropTarget|kIconEntryFlagsNotDropSource, \
+          kDesktopWindowId, \
+          main::kTrashIconX, main::kTrashIconY, \
+          IconType::trash, \
+          res_string_trash_icon_name
 
         .include "../lib/clear_dhr.s"
         saved_ram_unitnum := main::saved_ram_unitnum
@@ -316,10 +321,12 @@ done:
 .proc CreateTrashIcon
         ptr := $6
 
-        copy8   #0, cached_window_id
+        ;; This also sets the state needed by `PopulateVolumeIcons`
+        copy8   #kDesktopWindowId, cached_window_id
         lda     #1
         sta     cached_window_icon_count
         sta     icon_count
+
         ITK_CALL IconTK::AllocIcon, get_icon_entry_params
         lda     get_icon_entry_params::id
         sta     main::trash_icon_num
@@ -328,28 +335,10 @@ done:
         ldax    get_icon_entry_params::addr
         stax    ptr
 
-        ;; Trash is a drop target
-        ldy     #IconEntry::flags
-        copy8   #kIconEntryFlagsDropTarget|kIconEntryFlagsNotDropSource, (ptr),y
-        ASSERT_EQUALS IconEntry::win_state, IconEntry::flags+1
-        iny
-        copy8   #0, (ptr),y
-        ASSERT_EQUALS IconEntry::iconx, IconEntry::win_state+1
-        iny
-        copy16  #main::kTrashIconX, (ptr),y ; includes INY
-        ASSERT_EQUALS IconEntry::icony, IconEntry::iconx+2
-        iny
-        copy16  #main::kTrashIconY, (ptr),y ; includes INY
-        ASSERT_EQUALS IconEntry::type, IconEntry::icony+2
-        iny
-        copy8   #IconType::trash, (ptr),y
-        ASSERT_EQUALS IconEntry::name, IconEntry::type+1
-        iny
-        ldx     #0
+        ldy     #.sizeof(IconEntry)-1
     DO
-        copy8   trash_name,x, (ptr),y
-    WHILE iny : inx : X <> trash_name
-        copy8   trash_name,x, (ptr),y
+        copy8   trash_icon_template,y, (ptr),y
+    WHILE dey : POS
 
         ITK_CALL IconTK::DrawIcon, icon_param
 
@@ -410,7 +399,8 @@ next:
         pla
     WHILE dec device_index : POS
 
-        copy8   #0, cached_window_id
+        ;; TODO: This was previously set in `CreateTrashIcon` - not needed here?
+        copy8   #kDesktopWindowId, cached_window_id
         jsr     main::StoreCachedWindowIconList
 
         jmp     end_of_scope
@@ -637,10 +627,7 @@ unit_num:
         jsr     _ReadSelectorList
     IF ZS
 
-        lda     selector_list_data_buf + kSelectorListNumPrimaryRunListOffset
-        clc
-        adc     selector_list_data_buf + kSelectorListNumSecondaryRunListOffset
-        sta     num_selector_list_items
+        add8    selector_list_data_buf + kSelectorListNumPrimaryRunListOffset, selector_list_data_buf + kSelectorListNumSecondaryRunListOffset, num_selector_list_items
 
         copy8   selector_list_data_buf, count
       REPEAT

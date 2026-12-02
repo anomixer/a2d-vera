@@ -32,6 +32,8 @@ OffsetAll       = $11   ; { .byte window_id, .word delta_x, .word delta_y }
 GetAllBounds    = $12   ; { .byte window_id, rect bounds out }
 HighlightAll    = $13   ; { .byte window_id }
 UnhighlightAll  = $14   ; no parameters
+DimIcon         = $15   ; { .byte icon }
+UndimIcon       = $16   ; { .byte icon }
 
 ;;; `icon` is the icon number, i.e. first field in icon entry
 
@@ -100,6 +102,16 @@ kMaxIconNameLength = 15
         name            .res 1 + 15 ; 7 (length + `kMaxIconNameLength` chars)
         record_num      .byte   ; 23
 .endstruct                      ; 24
+
+.macro DEFINE_ICON_ENTRY flags, win_state, iconx, icony, type, name, record_num
+        .byte   flags
+        .byte   win_state
+        .word   iconx
+        .word   icony
+        .byte   type
+        PASCAL_STRING name, 15
+        .byte   value_or_default record_num, 0
+.endmacro
 
 ;;; Icon numbers 1...127 are supported
 ;;; (Tables keyed by icon number must hold `kMaxIconCount` + 1 entries)

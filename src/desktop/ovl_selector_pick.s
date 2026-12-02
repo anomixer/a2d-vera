@@ -302,7 +302,7 @@ copy_when:
         inc     selector_list + kSelectorListNumSecondaryRunListOffset
         lda     num_secondary_run_list_entries
         clc
-        adc     #$07
+        adc     #kSelectorListNumPrimaryRunListEntries - 1
         jmp     :+
 
 reuse_same_index:
@@ -310,7 +310,7 @@ reuse_same_index:
 :
     END_IF
 
-        CALL    AssignEntryData, Y=copy_when
+        CALL    AssignEntryData, Y=copy_when ; A = new index
         inc     clean_flag      ; mark as "dirty"
         jmp     Exit
 
@@ -371,7 +371,7 @@ clean_flag:                     ; high bit set if "clean", cleared if "dirty"
 
 .proc OpenWindow
         MGTK_CALL MGTK::OpenWindow, winfo_entry_picker
-        CALL    main::SafeSetPortForWindowId, A=#winfo_entry_picker::kWindowId
+        CALL    main::SetPortForWindowId, A=#winfo_entry_picker::kWindowId ; ASSERT: not obscured
         CALL    main::DrawDialogFrame, AX=#entry_picker_frame_rect
 
         MGTK_CALL MGTK::FrameRect, entry_picker_rect
@@ -674,10 +674,7 @@ index:  .byte   0
 
 finish:
         ;; Menu size
-        lda     selector_list + kSelectorListNumPrimaryRunListOffset
-        clc
-        adc     #kSelectorMenuFixedItems
-        sta     selector_menu
+        add8    selector_list + kSelectorListNumPrimaryRunListOffset, #kSelectorMenuFixedItems, selector_menu
         ;; No separator if it is last
         IF A = #kSelectorMenuFixedItems \
           THEN dec selector_menu
@@ -928,13 +925,7 @@ retry_flag:        .byte   0 ; bit7
         addr := selector_list + kSelectorListEntriesOffset
 
         jsr     main::CalcSelectorListEntryOffset
-        clc
-        adc     #<addr
-        pha
-        txa
-        adc     #>addr
-        tax
-        pla
+        addax16 #addr
 
         ptr1 := $06
         stax    ptr1
