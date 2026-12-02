@@ -197,6 +197,7 @@ skip_get:
         REDO_IF NOT_ZERO        ; obscured
 
         lda     event_params::window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
       IF ZERO
         ;; Desktop
         ITK_CALL IconTK::DrawAll, event_params::window_id
@@ -320,6 +321,7 @@ tick_counter:
         IF A = #CHAR_ESCAPE JUMP CmdFocusWindow ; Apple-Esc (Clear Selection+Focus Window)
 
         ldx     active_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
       IF NOT_ZERO
         IF A = #kShortcutGrowWindow JUMP CmdResize ; Apple-G (Resize)
         IF A = #kShortcutMoveWindow JUMP CmdMove   ; Apple-M (Move)
@@ -477,18 +479,18 @@ offset_table:
         lda     findwindow_params::which_area
     IF ZERO
         ;; Click on desktop
-        lda     #0
+        lda     #kDesktopWindowId
         sta     clicked_window_id
         sta     findwindow_params::window_id
         ITK_CALL IconTK::FindIcon, event_params::coords
         lda     findicon_params::which_icon
       IF NOT ZERO
-        ldx     #0
+        ldx     #kDesktopWindowId
         stx     focused_window_id
         jmp     _IconClick
       END_IF
 
-        TAIL_CALL _DragSelect, A=#0
+        TAIL_CALL _DragSelect, A=#kDesktopWindowId
     END_IF
 
     IF A = #MGTK::Area::menubar ; menu?
@@ -533,6 +535,7 @@ offset_table:
       IF ZERO
         ;; Try to select the window's parent icon.
         lda     active_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
        IF NOT_ZERO
         jsr     GetWindowPath
         jsr     GetIconToAnimate
@@ -762,6 +765,7 @@ check_drag:
         jsr     _ActivateClickedWindow ; no-op if already active
 
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
         RTS_IF ZERO
 
         jmp     ScrollUpdate
@@ -780,6 +784,7 @@ check_drag:
 
     IF A = #IconTK::kDragResultMoveModified
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
         RTS_IF ZERO
 
         jsr     _ActivateClickedWindow
@@ -820,6 +825,7 @@ check_drag:
         ;; Trash?
     IF A = trash_icon_num
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
         IF ZERO JUMP CmdEject
         jmp     CmdDeleteSelection
     END_IF
@@ -1005,6 +1011,7 @@ END_PARAM_BLOCK
         jsr     CacheWindowIconList
 
         lda     window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO
         ;; Map initial event coordinates
         jsr     PrepActiveWindowScreenMapping
@@ -1040,8 +1047,9 @@ clear:  jsr     ClearSelection
         ;; --------------------------------------------------
         ;; Set up drawing port, draw initial rect
         lda     window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO
-        jsr     UnsafeSetPortForWindowIdAndAdjustForEntries ; ASSERT: not obscured
+        jsr     SetPortForWindowIdAndAdjustForEntries ; ASSERT: not obscured
     ELSE
         jsr     InitSetDesktopPort
     END_IF
@@ -1099,6 +1107,7 @@ event_loop:
         END_IF
 
         lda     window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
         IF ZERO
         ITK_CALL IconTK::DrawIcon, icon_param
         ELSE
@@ -1116,6 +1125,7 @@ event_loop:
         ;; --------------------------------------------------
         ;; Check movement threshold
         lda     window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO
         jsr     _CoordsScreenToWindow
     END_IF
@@ -1178,11 +1188,12 @@ beyond:
         jsr     GetSingleSelectedIcon
         beq     invalid         ; not single icon
         jsr     GetIconPath
-        jne     ShowAlert       ; bad path
+        IF ZC THEN \
+          TAIL_CALL ShowAlert   ; bad path
 
         ;; Read file header
         MLI_CALL OPEN, open_params
-        RTS_IF CS
+        RTS_IF CS               ; TODO: ShowAlert here?
         lda     open_params::ref_num
         sta     read_params::ref_num
         sta     close_params::ref_num
@@ -1191,17 +1202,15 @@ beyond:
         MLI_CALL CLOSE, close_params
         plp
 
-        IF CS OR u8 read_params::trans_count <> #5 GOTO invalid ; READ failed or couldn't read header
-
+    IF CC AND u8 read_params::trans_count = #5
         ;; Interpreter?
         ;; ProDOS Technical Reference Manual - 5.1.5.1 - Starting System Programs
         ;; "It requires that the interpreter start a certain way:
         ;; $2000 is a jump instruction. $2003 and $2004 are $EE."
         ;; https://prodos8.com/docs/techref/writing-a-prodos-system-program/
-
-        IF u8 #OPC_JMP_abs <> header_buf GOTO invalid
+      IF u8 #OPC_JMP_abs = header_buf
         lda     #$EE
-        IF A <> header_buf+3 OR A <> header_buf+4 GOTO invalid
+       IF A = header_buf+3 AND A = header_buf+4
 
         ;; Copy `operation_src_path` to `src_path_buf`
         CALL    CopyToSrcPath, AX=#operation_src_path
@@ -1212,6 +1221,9 @@ beyond:
         CALL    CopyPtr1ToBuf, AX=#INVOKER_INTERPRETER
 
         TAIL_CALL LaunchFileByPathWithInterpreter
+       END_IF
+      END_IF
+    END_IF
 
 invalid:
         TAIL_CALL ShowAlertParams, Y=#AlertButtonOptions::OK, AX=#aux::str_alert_unsupported_type
@@ -1244,14 +1256,14 @@ clicked_window_id := _ActivateClickedWindow::window_id
 
         RTS_IF A = active_window_id
 
-        RTS_IF A = #0
+        RTS_IF A = #kDesktopWindowId
 
         ;; Make the window active.
         sta     active_window_id
         MGTK_CALL MGTK::SelectWindow, active_window_id
 
         ;; Repaint the contents
-        jsr     UpdateWindowUsedFreeDisplayValues
+        jsr     UpdateActiveWindowUsedFreeDisplayValues
         jsr     CacheActiveWindowIconList
         FALL_THROUGH_TO DrawCachedWindowHeaderAndEntries
 .endproc ; ActivateWindow
@@ -1259,7 +1271,7 @@ clicked_window_id := _ActivateClickedWindow::window_id
 ;;; ============================================================
 
 .proc DrawCachedWindowHeaderAndEntries
-        CALL    UnsafeSetPortForWindowId, A=cached_window_id ; CHECKED
+        CALL    SetPortForWindowId, A=cached_window_id ; CHECKED
     IF ZERO
         jsr     DrawWindowHeader
         jsr     AdjustWindowPortForEntries
@@ -1272,7 +1284,7 @@ clicked_window_id := _ActivateClickedWindow::window_id
 ;;; Redraw the active window's entries. The header is not redrawn.
 
 .proc ClearAndDrawActiveWindowEntries
-        CALL    UnsafeSetPortForWindowIdAndAdjustForEntries, A=active_window_id ; CHECKED
+        CALL    SetPortForWindowIdAndAdjustForEntries, A=active_window_id ; CHECKED
     IF ZERO
         jsr     EraseWindowBackground
         jsr     DrawWindowEntries
@@ -1293,37 +1305,26 @@ clicked_window_id := _ActivateClickedWindow::window_id
 
 ;;; Used only for file windows; adjusts port to account for header.
 ;;; Returns 0 if ok, `MGTK::Error::window_obscured` if the window is obscured.
-.proc UnsafeSetPortForWindowIdAndAdjustForEntries
+.proc SetPortForWindowIdAndAdjustForEntries
         sta     getwinport_params::window_id
         MGTK_CALL MGTK::GetWinPort, getwinport_params
     IF ZERO                     ; not MGTK::Error::window_obscured
         jsr     AdjustWindowPortForEntries
     END_IF
         rts
-.endproc ; UnsafeSetPortForWindowIdAndAdjustForEntries
+.endproc ; SetPortForWindowIdAndAdjustForEntries
 
 ;;; Used for all sorts of windows, not just file windows.
 ;;; For file windows, used for drawing headers (sometimes);
 ;;; Returns 0 if ok, `MGTK::Error::window_obscured` if the window is obscured.
-.proc UnsafeSetPortForWindowId
+.proc SetPortForWindowId
         sta     getwinport_params::window_id
         MGTK_CALL MGTK::GetWinPort, getwinport_params
     IF ZERO                     ; not MGTK::Error::window_obscured
         MGTK_CALL MGTK::SetPort, window_grafport
     END_IF
         rts
-.endproc ; UnsafeSetPortForWindowId
-
-;;; Used for windows that can never be obscured (e.g. dialogs)
-        PROC_USED_IN_OVERLAY
-        PROC_USED_IN_FORMAT_ERASE_OVERLAY
-.proc SafeSetPortForWindowId
-        sta     getwinport_params::window_id
-        MGTK_CALL MGTK::GetWinPort, getwinport_params
-        ;; ASSERT: Result is not MGTK::Error::window_obscured
-        MGTK_CALL MGTK::SetPort, window_grafport
-        rts
-.endproc ; SafeSetPortForWindowId
+.endproc ; SetPortForWindowId
 
 ;;; ============================================================
 ;;; Update table tracking disk-in-device status, determine if
@@ -1472,6 +1473,7 @@ last_disk_in_devices_table:
 
         jsr     _UncheckViewMenuItem
         lda     active_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO
         jsr     GetActiveWindowViewBy
         and     #DeskTopSettings::kViewByIndexMask
@@ -1670,6 +1672,16 @@ tmp_path_buf:
 ;;; Launch file (File > Open, Selector menu, or double-click)
 ;;; Inputs: Path in `src_path_buf` (a.k.a. `INVOKER_PREFIX`)
 
+.struct InvokeTable
+handler .addr
+param   .addr
+.endstruct
+
+.macro INVOKE_TABLE_ENTRY handler, param
+        .addr   handler
+        .addr   param
+.endmacro
+
 .proc LaunchFileByPathImpl
         ENTRY_POINTS_FOR_BIT7_FLAG sys_disk, normal_disk, sys_prompt_flag
 
@@ -1718,10 +1730,10 @@ rest:
         asl
         tax
 
-        copy16  invoke_table,x, handler
-        lda     invoke_table+2,x
+        copy16  invoke_table+InvokeTable::handler,x, handler
+        lda     invoke_table+InvokeTable::param+0,x
         pha
-        lda     invoke_table+3,x
+        lda     invoke_table+InvokeTable::param+1,x
         tax
         pla
         handler := *+1
@@ -1761,8 +1773,7 @@ launch:
         CALL    UpcaseString, AX=#INVOKER_INTERPRETER
         jsr     SplitInvokerPath
 
-        copy16  #INVOKER, reset_and_invoke_target
-        jmp     ResetAndInvoke
+        TAIL_CALL ResetAndInvoke, AX=#INVOKER
 
         ;; --------------------------------------------------
         ;; BASIC program
@@ -1783,11 +1794,7 @@ binary:
         jmp     launch
 
 ;;; --------------------------------------------------
-
-.macro INVOKE_TABLE_ENTRY handler, param
-        .addr   handler
-        .addr   param
-.endmacro
+;;; One `InvokeTableEntry` for each `IconType` (skipping volume and small icons)
 
 invoke_table := * - (4 * IconType::VOL_COUNT)
         ;; Volume types skipped via above math; GET_FILE_INFO yields
@@ -3336,6 +3343,7 @@ adjust:
 
         ;; Ensure that volumes are selected
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO
 done:   rts
     END_IF
@@ -3534,6 +3542,7 @@ entry3:
     IF u8 selected_window_id = active_window_id
         lda     #0
         sta     selected_icon_count
+        ASSERT_EQUALS ::kDesktopWindowId, 0
         sta     selected_window_id
     END_IF
 
@@ -3571,7 +3580,7 @@ entry3:
         sta     selected_icon_list-1,x
        WHILE dec selected_icon_count : NOT_ZERO
 
-        copy8   #0, selected_window_id
+        copy8   #kDesktopWindowId, selected_window_id
       END_IF
     END_IF
         rts
@@ -3648,10 +3657,7 @@ RefreshActiveWindow := RefreshActiveWindowImpl::entry3
 ;;; ============================================================
 
 .proc RemoveAndFreeCachedWindowIcons
-        lda     icon_count
-        sec
-        sbc     cached_window_icon_count
-        sta     icon_count
+        sub8    icon_count, cached_window_icon_count, icon_count
 
         ITK_CALL IconTK::FreeAll, cached_window_id
 
@@ -3762,6 +3768,7 @@ found:  lda     DEVLST,x
     IF NS
         ;; Selected items were modified (e.g. locked), so refresh
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
       IF NOT_ZERO               ; windowed (not desktop); refresh needed
         cmp     active_window_id
         IF ZERO JUMP ClearAndDrawActiveWindowEntries ; active - just repaint
@@ -3839,6 +3846,7 @@ ep2:
 
         ;; If selection is in a window with View > by Name, refresh
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO
         jsr     GetSelectionViewBy
       IF A = #DeskTopSettings::kViewByName
@@ -4213,6 +4221,7 @@ fallback:
         ldx     #0
         dey
         lda     cached_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF ZERO
         ;; ...except on desktop, since first is Trash.
         tay                     ; make last (Y) be Trash (0)
@@ -4527,6 +4536,7 @@ make_visible:
 
         ;; If windowed, ensure it is visible
         ldy     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO
         CALL    ScrollIconIntoView, A=icon_param
     END_IF
@@ -4628,7 +4638,7 @@ window:
         lda     active_window_id
         SKIP_NEXT_2_BYTE_INSTRUCTION
 desktop:
-        lda     #0
+        lda     #kDesktopWindowId
         pha
         jsr     ClearSelection
         pla
@@ -5335,14 +5345,15 @@ show_unexpected_errors_flag:
         ldx     menu_click_params::item_num
         lda     startup_slot_table-1,x
         ora     #>$C000         ; compute $Cn00
-        sta     reset_and_invoke_target+1
+        tax
         lda     #<$C000
-        sta     reset_and_invoke_target
         FALL_THROUGH_TO ResetAndInvoke
 .endproc ; CmdStartupItem
 
         ;; also invoked by launcher code
 .proc ResetAndInvoke
+        stax    target
+
         ;; Restore system state: devices, /RAM, ROM/ZP banks.
         jsr     RestoreSystem
 
@@ -5354,7 +5365,6 @@ show_unexpected_errors_flag:
         target := *+1
         jmp     SELF_MODIFIED
 .endproc ; ResetAndInvoke
-        reset_and_invoke_target := ResetAndInvoke::target
 
 ;;; ============================================================
 
@@ -5400,10 +5410,7 @@ arbitrary_target:
         COPY_BYTES kHeaderSize, header, link_struct
 
         COPY_STRING operation_src_path, link_struct::path
-        lda     link_struct::path
-        clc
-        adc     #link_struct::path-link_struct+1
-        sta     write_params::request_count
+        add8    link_struct::path, #link_struct::path-link_struct+1, write_params::request_count
 
         ;; --------------------------------------------------
         ;; Determine the name to use
@@ -5582,7 +5589,7 @@ alert:  jmp     ShowAlert       ; either `ERR_INVALID_PATHNAME` or `ERR_FILE_NOT
 
         dec     selected_icon_count
     IF ZERO
-        copy8   #0, selected_window_id
+        copy8   #kDesktopWindowId, selected_window_id
     END_IF
         rts
 .endproc ; RemoveFromSelectionList
@@ -5635,7 +5642,7 @@ exception_flag:
     END_IF
 
         ;; Clear background
-        CALL    UnsafeSetPortForWindowId, A=active_window_id ; CHECKED
+        CALL    SetPortForWindowId, A=active_window_id ; CHECKED
         pha                     ; A = obscured?
     IF ZERO                     ; skip if obscured
         jsr     EraseWindowBackground
@@ -5662,7 +5669,7 @@ exception_flag:
         jsr     CreateFileRecordsForRefreshedWindow
 
         ;; Draw header
-        jsr     UpdateWindowUsedFreeDisplayValues
+        jsr     UpdateActiveWindowUsedFreeDisplayValues
         pla                     ; A = obscured?
     IF ZERO                     ; skip if obscured
         jsr     CacheActiveWindowIconList
@@ -5720,7 +5727,6 @@ exception_flag:
 ;;; ============================================================
 
 .proc HandleCloseClick
-        lda     active_window_id
         MGTK_CALL MGTK::TrackGoAway, trackgoaway_params
         RTS_IF u8 trackgoaway_params::goaway = #MGTK::goaway_canceled
 
@@ -5802,7 +5808,8 @@ exception_flag:
         icon := *+1
         lda     #SELF_MODIFIED_BYTE
     IF NOT_ZERO
-        jsr     MarkIconNotDimmedNoDraw
+        sta     icon_param
+        ITK_CALL IconTK::UndimIcon, icon_param
         ;; Assert: `icon` == `anim_icon`, and will get redrawn next.
     END_IF
 
@@ -6041,7 +6048,9 @@ no_win:
 
         lda     icon_param ; set to `kWindowToDirIconNone` if opening via path
     IF POS
-        jsr     MarkIconDimmed
+        sta     icon_param      ; Needed for `IconTK::DrawIcon` call below
+        ITK_CALL IconTK::DimIcon, icon_param
+        ITK_CALL IconTK::DrawIcon, icon_param
     END_IF
 
         ;; Set path, name, size, contents, and volume free/used.
@@ -6163,28 +6172,13 @@ no_win:
         ;; Read FileRecords
 
         CALL    CreateFileRecordsForNewWindow, A=cached_window_id
+        ;; Updates `vol_blocks_used`/`vol_blocks_free` as well
 
         ;; --------------------------------------------------
         ;; Update used/free table
 
-        lda     icon_param      ; set to `kWindowToDirIconNone` if opening via path
-    IF NC
-        ;; If a windowed icon, source from that
-        jsr     GetIconWindow
-      IF NOT_ZERO
-        ;; Windowed (folder) icon
-        asl     a
-        tax
-        copy16  window_blocks_used_table-2,x, vol_blocks_used ; 1-based to 0-based
-        copy16  window_blocks_free_table-2,x, vol_blocks_free
-      END_IF
-    END_IF
-
-        ;; Used cached window's details, which are correct now.
         CALL    AssignWindowUsedFree, A=cached_window_id
-
-        copy16  window_blocks_used_table-2,x, window_draw_blocks_used_table-2,x ; 1-based to 0-based
-        copy16  window_blocks_free_table-2,x, window_draw_blocks_free_table-2,x
+        CALL    UpdateWindowUsedFreeDisplayValues, A=cached_window_id
 
         ;; --------------------------------------------------
         ;; Create window and icons
@@ -6320,73 +6314,6 @@ OpenWindowForIcon := OpenWindowImpl::for_icon
 OpenWindowForPath := OpenWindowImpl::for_path
 
 ;;; ============================================================
-;;; Marks icon as open and repaints it.
-;;; Input: A = icon id
-;;; Output: `ptr` ($06) points at IconEntry
-
-.proc MarkIconDimmed
-        sta     icon_param      ; Needed for `IconTK::DrawIcon` call below
-
-        ptr := $06
-        jsr     GetIconEntry
-        stax    ptr
-
-        ;; Set dimmed flag
-        ldy     #IconEntry::win_state
-        lda     (ptr),y
-        ora     #kIconEntryStateDimmed
-        sta     (ptr),y
-
-        ITK_CALL IconTK::DrawIcon, icon_param
-        rts
-.endproc ; MarkIconDimmed
-
-;;; ============================================================
-;;; Mark the icon as not open; does not redraw as not all clients need
-;;; it, e.g. if they will subsequently select the icon.
-;;; Input: A = `icon_id`
-;;; Scrambles: $06
-;;; Note: Does not modify `window_to_dir_icon_table` entry
-
-.proc MarkIconNotDimmedNoDraw
-        ptr := $06
-        jsr     GetIconEntry
-        stax    ptr
-
-        ;; Clear dimmed flag
-        ldy     #IconEntry::win_state
-        lda     (ptr),y
-        and     #AS_BYTE{~kIconEntryStateDimmed}
-        sta     (ptr),y
-
-        ;; Redrawing is left to caller
-        rts
-.endproc ; MarkIconNotDimmedNoDraw
-
-;;; ============================================================
-;;; Used when recovering from a failed open (bad path, too many icons, etc)
-;;; Inputs: `icon_param` points at icon
-;;; Note: Marks `window_to_dir_icon_table` entry as `kWindowToDirIconFree` if appropriate
-
-.proc MarkIconNotDimmed
-        ;; Find open window for the icon
-        lda     icon_param
-    IF NOT ZERO
-        jsr     FindWindowIndexForDirIcon ; X = window id-1 if found
-      IF EQ
-        ;; If found, remove from the table.
-        copy8   #kWindowToDirIconFree, window_to_dir_icon_table,x
-      END_IF
-
-        ;; Update the icon and redraw
-        CALL    MarkIconNotDimmedNoDraw, A=icon_param
-        ITK_CALL IconTK::DrawIcon, icon_param
-    END_IF
-
-        rts
-.endproc ; MarkIconNotDimmed
-
-;;; ============================================================
 ;;; Give a file path, tries to open/show a window for the containing
 ;;; directory, and if successful select/show the file.
 ;;; Input: `INVOKER_PREFIX` has full path to file
@@ -6433,7 +6360,7 @@ err:    RETURN  C=1
         dex
         stx     operation_dst_path+1
         ldax    #operation_dst_path+1 ; A,X=volname
-        ldy     #0                    ; 0=desktop
+        ldy     #kDesktopWindowId
     ELSE
         ;; File - need to see if there's a window
         jsr     SplitOperationDstPath
@@ -6712,10 +6639,7 @@ set_pos:
         lda     month
         asl     a
         tay
-        lda     month_table,y
-        pha
-        lda     month_table+1,y
-        pha
+        push16  month_table,y
 
         ;; arg2 = year
         push16  year
@@ -6858,6 +6782,7 @@ done:
         ;; Clear selection list
         lda     #0
         sta     selected_icon_count
+        ASSERT_EQUALS ::kDesktopWindowId, 0
         sta     selected_window_id
         rts
 .endproc ; ClearSelection
@@ -6870,14 +6795,15 @@ done:
 
 .proc RedrawSelectedIcons
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO AND A = active_window_id
         ;; --------------------------------------------------
         ;; Fast path. Since selection is in the top-most window,
         ;; drawing can be done using `IconTK::DrawIconRaw` in a
         ;; clipped port.
 
-        jsr     UnsafeSetPortForWindowIdAndAdjustForEntries ; CHECKED
-        RTS_IF NOT_ZERO                                     ; obscured
+        jsr     SetPortForWindowIdAndAdjustForEntries ; CHECKED
+        RTS_IF NOT_ZERO                               ; obscured
 
         jsr     PushPointers
         jsr     CacheActiveWindowIconList
@@ -6933,6 +6859,7 @@ done:
 
         jsr     PushPointers
         lda     cached_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO
         sta     offset_icons_params::window_id
         jsr     PrepWindowScreenMapping
@@ -6968,8 +6895,12 @@ CachedIconsWindowToScreen := CachedIconsXToYImpl::w2s
 
 ;;; ============================================================
 
-.proc UpdateWindowUsedFreeDisplayValues
+.proc UpdateActiveWindowUsedFreeDisplayValues
         lda     active_window_id
+        FALL_THROUGH_TO UpdateWindowUsedFreeDisplayValues
+.endproc ; UpdateActiveWindowUsedFreeDisplayValues
+
+.proc UpdateWindowUsedFreeDisplayValues
         asl
         tax
         copy16  window_blocks_used_table-2,x, window_draw_blocks_used_table-2,x ; 1-based to 0-based
@@ -7005,15 +6936,17 @@ CachedIconsWindowToScreen := CachedIconsXToYImpl::w2s
         ;; Determine if there are windows to update
         jsr     PopPointers     ; $06 = vol path
 
+        IF u8 found_windows_count = #0 THEN \
+          RETURN                ; skip if nothing to update
+
         CALL    CopyToSrcPath, AX=ptr
         jsr     GetVolUsedFreeViaPath
     IF ZS
         ldy     found_windows_count
-      IF NOT_ZERO
-       DO
+        ;; Assert: non-zero per test above
+      DO
         CALL    AssignWindowUsedFree, A=found_windows_list-1,y
-       WHILE dey : NOT_ZERO
-      END_IF
+      WHILE dey : NOT_ZERO
     END_IF
 
         rts
@@ -7366,14 +7299,21 @@ file_entry_to_file_record_mapping_table:
         rts
 .endproc ; _DoClose
 
-;;; Input: A = check vol flag
+;;; Input: C = check vol flag
 .proc _HandleFailure
         php                     ; C = check vol flag
 
     IF bit new_window_flag : NS
         ;; If opening an icon, need to reset icon state.
-      IF bit icon_param : NC    ; Were we opening a path? (N=1)
-        jsr     MarkIconNotDimmed
+      IF lda icon_param : ZC AND NC
+        jsr     FindWindowIndexForDirIcon ; X = window id-1 if found
+       IF ZS
+        ;; If found, remove from the table.
+        copy8   #kWindowToDirIconFree, window_to_dir_icon_table,x
+       END_IF
+        ;; Update the icon and redraw
+        ITK_CALL IconTK::UndimIcon, icon_param
+        ITK_CALL IconTK::DrawIcon, icon_param
       END_IF
 
         ;; A window was allocated but unused, so restore the count.
@@ -7381,8 +7321,9 @@ file_entry_to_file_record_mapping_table:
 
         ;; A table entry was possibly allocated - free it.
         ldy     cached_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
       IF NOT_ZERO
-        copy8   #0, cached_window_id
+        copy8   #0, cached_window_id ; TODO: Do we need to distinguish vs. desktop?
         copy8   #kWindowToDirIconFree, window_to_dir_icon_table-1,y
       END_IF
     END_IF
@@ -7390,6 +7331,7 @@ file_entry_to_file_record_mapping_table:
         plp                     ; C = check vol flag
     IF CS
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
       IF ZERO
         ;; Volume icon - check that it's still valid.
         CALL    CheckDriveByIconNumber, A=icon_param, Y=#kCheckDriveDoNotShowUnexpectedErrors
@@ -7553,6 +7495,7 @@ vol_blocks_used:  .word   0
         ;; the single icon case it should not cause scrollbars to appear.
 
         jsr     GetCachedWindowViewBy
+        ASSERT_EQUALS DeskTopSettings::kViewByIcon, 0
       IF ZERO
         ldax    #AS_WORD{-kMaxIconTotalWidth/2}
       ELSE
@@ -7941,14 +7884,7 @@ scratch_space   := $804         ; can be used by comparison funcs
 
         ;; Calculate the pointer
         jsr     CalcFileRecordOffset
-
-        clc
-        adc     list_start_ptr
-        pha
-        txa
-        adc     list_start_ptr+1
-        tax
-        pla
+        addax16 list_start_ptr
 
         rts
 .endproc ; _CalcPtr
@@ -8268,14 +8204,7 @@ records_base_ptr:
       DO
         ;; First iteration: `icon_entry[IconEntry::iconx]` += `icon_width_half`
         ;; Second iteration: `icon_entry[IconEntry::icony]` += `icon_height`
-        lda     (icon_entry),y
-        sec
-        sbc     icon_width_half,x
-        sta     (icon_entry),y
-        iny
-        lda     (icon_entry),y
-        sbc     #0
-        sta     (icon_entry),y
+        sub16_8 (icon_entry),y, icon_width_half,x, (icon_entry),y
         iny
       WHILE inx : X < #2
     END_IF
@@ -8462,7 +8391,7 @@ records_base_ptr:
 ;;; Returns window path or a "/" path if 0=desktop is passed
 
 .proc GetWindowOrRootPath
-        cmp     #0
+        cmp     #kDesktopWindowId
         bne     GetWindowPath
         RETURN  AX=#str_root_path
 
@@ -8496,6 +8425,7 @@ str_root_path:  PASCAL_STRING "/"
 
         name_ptr := $06
         win_path_ptr := $08
+        buf  := operation_src_path
 
         pha
         jsr     GetIconName
@@ -8520,7 +8450,43 @@ str_root_path:  PASCAL_STRING "/"
     END_IF
 
         ;; Yes, concatenate
-        jsr     JoinPaths       ; $08 = base, $06 = file
+
+        ldx     #0              ; position in `buf`
+
+        ;; Base
+        lda     win_path_ptr    ; check for nullptr (volume)
+        ora     win_path_ptr+1
+    IF NOT ZERO
+        ldy     #0
+        lda     (win_path_ptr),y
+        sta     base_len
+      DO
+        iny
+        inx
+        copy8   (win_path_ptr),y, buf,x
+        base_len := *+1
+        cpy     #SELF_MODIFIED_BYTE
+      WHILE NE
+    END_IF
+
+        ;; Add path separator
+        inx
+        copy8   #'/', buf,x
+
+        ;; Name
+        ldy     #0
+        lda     (name_ptr),y
+        sta     name_len
+    DO
+        iny
+        inx
+        copy8   (name_ptr),y, buf,x
+        name_len := *+1
+        cpy     #SELF_MODIFIED_BYTE
+    WHILE NE
+
+        stx     buf
+
         lda     #0
         beq     finish          ; always
 
@@ -9441,6 +9407,7 @@ FinishOperation:
         sta     invert_flag
 
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO                 ; dragging volume always copies
         ;; In case `CheckMoveOrCopy` fails, recovery path needs to be functional
         tsx
@@ -11773,6 +11740,7 @@ retry:  jsr     GetSrcFileInfo
 
         ;; Special cases for volumes
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
       IF ZERO
         ;; Volume - determine write-protect state
         CLEAR_BIT7_FLAG write_protected_flag
@@ -11853,6 +11821,7 @@ write_protected_flag:
         CALL    DrawDialogLabel, Y=#5 | DDL_LRIGHT, AX=#aux::str_info_mod
 
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF ZERO
         CALL    DrawDialogLabel, Y=#3 | DDL_LRIGHT, AX=#aux::str_info_vol_size
         CALL    DrawDialogLabel, Y=#6 | DDL_LRIGHT, AX=#aux::str_info_protected
@@ -11871,6 +11840,7 @@ write_protected_flag:
         ;; Type
 
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF ZERO
         ;; Volume
         CALL    DrawDialogLabel, Y=#2 | DDL_VALUE, AX=#aux::str_info_type_volume
@@ -11926,6 +11896,7 @@ write_protected_flag:
         ;; Locked/Protected
 
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF ZERO
         ;; Volume - regular label
         ldax    #aux::str_info_no
@@ -11957,6 +11928,7 @@ write_protected_flag:
 
 .proc _GetDirSize
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO
         copy16  #1, file_count
         copy16  src_file_info_params::blocks_used, num_blocks
@@ -11999,6 +11971,7 @@ operation_traversal_callbacks_for_getinfo:
         CALL    IsPlural, AX=file_count ; sets C
 
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF ZERO
         ;; arg3 = vol size
         push16  vol_total_blocks
@@ -12177,6 +12150,7 @@ success:
 
         ;; File or Volume?
         lda     selected_window_id
+        ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO
         jsr     GetWindowPath
     ELSE
@@ -12238,7 +12212,7 @@ retry:
     WHILE dey : POS
 
         ;; If not volume, find and update associated FileEntry
-        IF u8 selected_window_id = #0 JUMP end_filerecord_and_icon_update
+        IF u8 selected_window_id = #::kDesktopWindowId JUMP end_filerecord_and_icon_update
 
         ;; Dig up the index of the icon within the window.
         icon_ptr := $06
@@ -12544,57 +12518,6 @@ ignore:
 .endproc ; GetIconName
 
 ;;; ============================================================
-;;; Concatenate paths.
-;;; Inputs: Base path in $08, second path in $06
-;;; Output: `operation_src_path`
-
-.proc JoinPaths
-        str1 := $8
-        str2 := $6
-        buf  := operation_src_path
-
-        ldx     #0
-
-        lda     str1            ; check for nullptr (volume)
-        ora     str1+1
-        beq     do_str2
-
-        ldy     #0              ; check for empty string
-        lda     (str1),y
-        beq     do_str2
-
-        ;; Copy $8 (str1)
-        sta     @len
-:       iny
-        inx
-        copy8   (str1),y, buf,x
-        @len := *+1
-        cpy     #SELF_MODIFIED_BYTE
-        bne     :-
-
-do_str2:
-        ;; Add path separator
-        inx
-        copy8   #'/', buf,x
-
-        ;; Append $6 (str2)
-        ldy     #0
-        lda     (str2),y
-    IF NOT_ZERO
-        sta     @len
-:       iny
-        inx
-        copy8   (str2),y, buf,x
-        @len := *+1
-        cpy     #SELF_MODIFIED_BYTE
-        bne     :-
-    END_IF
-
-        stx     buf
-        rts
-.endproc ; JoinPaths
-
-;;; ============================================================
 ;;; Inputs: A = icon number
 
 .proc SmartportEject
@@ -12790,10 +12713,7 @@ assign: ldy     new_path
     IF A = #'/'
         sta     slash_flag      ; need to restore it later, but
         ldy     #0              ; remove the '/' for now
-        lda     (ptr),y
-        sec
-        sbc     #1
-        sta     (ptr),y
+        sub8    (ptr),y, #1, (ptr),y
     END_IF
         rts
 .endproc ; _MaybeStripSlash
@@ -12804,11 +12724,8 @@ assign: ldy     new_path
         lda     #SELF_MODIFIED_BYTE
     IF NOT_ZERO
         ldy     #0
-        lda     (ptr),y
-        clc
-        adc     #1
-        sta     (ptr),y
-        tay
+        add8    (ptr),y, #1, (ptr),y
+        tay                     ; Y = 1
         copy8   #'/', (ptr),y
     END_IF
         rts
@@ -12874,7 +12791,7 @@ ok:     RETURN  A=#0
         CALL    AnimateWindowOpen, X=#$FF ; desktop
 
         MGTK_CALL MGTK::OpenWindow, winfo_about_dialog
-        CALL    SafeSetPortForWindowId, A=#winfo_about_dialog::kWindowId
+        CALL    SetPortForWindowId, A=#winfo_about_dialog::kWindowId ; ASSERT: not obscured
         CALL    DrawDialogFrame, AX=#aux::about_dialog_frame_rect
 
         MGTK_CALL MGTK::MoveTo, prompt_dialog_title_pos
@@ -13596,7 +13513,7 @@ ignore: RETURN  C=1
 ;;; ============================================================
 
 .proc SetPortForProgressDialog
-        TAIL_CALL SafeSetPortForWindowId, A=#winfo_progress_dialog::kWindowId
+        TAIL_CALL SetPortForWindowId, A=#winfo_progress_dialog::kWindowId ; ASSERT: not obscured
 .endproc ; SetPortForProgressDialog
 
 .proc SetPortForProgressDialogAndShieldCursor
@@ -13665,46 +13582,40 @@ str_desktop_file:
         copy16  #desktop_file_data_buf+1, data_ptr
 
         ;; Get first window pointer
-        MGTK_CALL MGTK::FrontWindow, window_id
-        lda     window_id
-        beq     finish
+        MGTK_CALL MGTK::FrontWindow, findwindow_params::window_id
+        lda     findwindow_params::window_id
+    IF NOT ZERO
         jsr     GetWindowPtr
         stax    winfo_ptr
         copy8   #0, depth
 
         ;; Is there a lower window?
-recurse_down:
+      REPEAT
         next_ptr := $0A
 
         ldy     #MGTK::Winfo::nextwinfo
         copy16  (winfo_ptr),y, next_ptr
         ora     next_ptr
-        beq     recurse_up      ; Nope - just finish.
+        BREAK_IF ZERO           ; Nope - just finish.
 
         ;; Yes, recurse
         inc     depth
-        lda     winfo_ptr
-        pha
-        lda     winfo_ptr+1
-        pha
+        push16  winfo_ptr
 
         copy16  next_ptr, winfo_ptr
-        jmp     recurse_down
+      FOREVER
 
-recurse_up:
+      REPEAT
         jsr     _WriteWindowInfo
         depth := *+1            ; Last window?
         lda     #SELF_MODIFIED_BYTE
-        beq     finish          ; Yes - we're done!
+        BREAK_IF ZERO           ; Yes - we're done!
 
         dec     depth           ; No, pop the stack and write the next
-        pla
-        sta     winfo_ptr+1
-        pla
-        sta     winfo_ptr
-        jmp     recurse_up
-
-finish: ldy     #0              ; Write sentinel
+        pull16  winfo_ptr
+      FOREVER
+    END_IF
+        ldy     #0              ; Write sentinel
         tay
         sta     (data_ptr),y
 
@@ -13796,8 +13707,6 @@ exit:   rts
         rts
 
 .endproc ; _WriteWindowInfo
-
-window_id := findwindow_params::window_id
 
 .endproc ; Save
 
@@ -14141,7 +14050,7 @@ params:  .res    3
 
         PROC_USED_IN_FORMAT_ERASE_OVERLAY
 .proc SetPortForPromptDialog
-        TAIL_CALL SafeSetPortForWindowId, A=#winfo_prompt_dialog::kWindowId
+        TAIL_CALL SetPortForWindowId, A=#winfo_prompt_dialog::kWindowId ; ASSERT: not obscured
 .endproc ; SetPortForPromptDialog
 
 ;;; ============================================================
@@ -14657,7 +14566,7 @@ window_entry_table:             .res    ::kMaxIconCount+1, 0
 .endproc ; CacheActiveWindowIconList
 
 .proc CacheDesktopIconList
-        TAIL_CALL CacheWindowIconList, A=#0
+        TAIL_CALL CacheWindowIconList, A=#kDesktopWindowId
 .endproc ; CacheDesktopIconList
 
 ;;; ============================================================

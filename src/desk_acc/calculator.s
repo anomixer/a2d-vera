@@ -440,9 +440,6 @@ intl_deci_sep:  .byte   0
         sta     decimal_lookup
 
         MGTK_CALL MGTK::OpenWindow, winfo
-        MGTK_CALL MGTK::InitPort, grafport
-        MGTK_CALL MGTK::SetPort, grafport
-        MGTK_CALL MGTK::FlushEvents
 
         jsr     ResetBuffer2
 
@@ -481,6 +478,8 @@ intl_deci_sep:  .byte   0
 
         CALL    ProcessKey, A=#'='
         CALL    ProcessKey, A=#'C'
+
+        MGTK_CALL MGTK::FlushEvents
 
         FALL_THROUGH_TO InputLoop
 .endproc ; Init
@@ -1265,6 +1264,7 @@ invert_rect:
         MGTK_CALL MGTK::MoveTo, 0, text_addr         ; button label pos
         MGTK_CALL MGTK::DrawText, drawtext_params_label  ; button label text
 
+        ;; This is an `add16_8` with a nonstandard branch
         lda     ptr             ; advance to next record
         clc
         adc     #.sizeof(btn_c)
