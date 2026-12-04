@@ -36,7 +36,7 @@ JT_SYSTEM_TASK:         jmp     SystemTask              ; *
 JT_ACTIVATE_WINDOW:     jmp     ActivateReloadAndRefreshWindow ; *
 JT_SHOW_ALERT:          jmp     ShowAlert               ; *
 JT_SHOW_ALERT_PARAMS:   jmp     ShowAlertStruct         ; *
-JT_LAUNCH_FILE:         jmp     LaunchFileByPath
+JT_LAUNCH_FILE:         jmp     LaunchFileBySrcPath
 JT_SHOW_FILE:           jmp     SelectAndShowFileIconForPath ; *
 JT_RESTORE_OVL:         jmp     RestoreOverlayBuffer    ; *
 JT_COLOR_MODE:          jmp     SetColorMode            ; *
@@ -501,7 +501,7 @@ offset_table:
       IF NOT_ZERO
 
        IF u16 event_params::xcoord >= rect_clock::x1
-        TAIL_CALL LaunchPassedPathOnSystemDisk, AX=#str_date_and_time
+        TAIL_CALL LaunchFileByPathOnSystemDisk, AX=#str_date_and_time
        END_IF
       END_IF
 
@@ -914,7 +914,7 @@ prev_selected_icon:
     IF bit operations::move_flags : NS
         ;; Update source vol's contents
         jsr     _MaybeStashDropTargetName ; in case target is in window...
-        jsr     UpdateActivateAndRefreshSelectedWindow
+        CALL    ActivateReloadAndRefreshWindow, A=selected_window_id
         jsr     _MaybeUpdateDropTargetFromName ; ...restore after update.
     END_IF
 
@@ -923,28 +923,28 @@ prev_selected_icon:
 
         lda     drag_drop_params::target
     IF NC
-        ;; Yes, on an icon; update used/free for same-vol windows
-        pha
-        jsr     GetIconPath     ; `operation_src_path` set to path, A=0 on success
-      IF ZERO
-        CALL    UpdateUsedFreeViaPath, AX=#operation_src_path
-      END_IF
-        pla
-
+        ;; Does it have an open window?
         jsr     FindWindowIndexForDirIcon ; X = window id-1 if found
       IF EQ
+        ;; Yes - refresh it
         inx
-        txa
-        jmp     ActivateReloadAndRefreshWindow
+        txa                     ; a = window id
+        ;; (Implicitly updates used/free for any same-volume windows.)
+        TAIL_CALL ActivateReloadAndRefreshWindow
       END_IF
-        rts
+
+        ;; No - update used/free for any same-volume windows
+        CALL GetIconPath, A=drag_drop_params::target ; `operation_src_path` set to path, A=0 on success
+        IF ZC \
+          RETURN
+        TAIL_CALL UpdateUsedFreeViaPath, AX=#operation_src_path
     END_IF
 
         ;; --------------------------------------------------
         ;; (4/4) Dropped on window!
 
         and     #$7F            ; mask off window number
-        jmp     UpdateActivateReloadAndRefreshWindow
+        jmp     ActivateReloadAndRefreshWindow
 .endproc ; _PerformPostDropUpdates
 
 ;;; --------------------------------------------------
@@ -1049,7 +1049,8 @@ clear:  jsr     ClearSelection
         lda     window_id
         ASSERT_EQUALS ::kDesktopWindowId, 0
     IF NOT_ZERO
-        jsr     SetPortForWindowIdAndAdjustForEntries ; ASSERT: not obscured
+        jsr     SetPortForWindowId ; ASSERT: not obscured
+        jsr     AdjustWindowPortForEntries
     ELSE
         jsr     InitSetDesktopPort
     END_IF
@@ -1220,7 +1221,7 @@ beyond:
         copy16  #operation_dst_path, ptr1
         CALL    CopyPtr1ToBuf, AX=#INVOKER_INTERPRETER
 
-        TAIL_CALL LaunchFileByPathWithInterpreter
+        TAIL_CALL LaunchFileBySrcPathWithInterpreter
        END_IF
       END_IF
     END_IF
@@ -1284,8 +1285,9 @@ clicked_window_id := _ActivateClickedWindow::window_id
 ;;; Redraw the active window's entries. The header is not redrawn.
 
 .proc ClearAndDrawActiveWindowEntries
-        CALL    SetPortForWindowIdAndAdjustForEntries, A=active_window_id ; CHECKED
+        CALL    SetPortForWindowId, A=active_window_id ; CHECKED
     IF ZERO
+        jsr     AdjustWindowPortForEntries
         jsr     EraseWindowBackground
         jsr     DrawWindowEntries
     END_IF
@@ -1302,17 +1304,6 @@ clicked_window_id := _ActivateClickedWindow::window_id
 .endproc ; EraseWindowBackground
 
 ;;; ============================================================
-
-;;; Used only for file windows; adjusts port to account for header.
-;;; Returns 0 if ok, `MGTK::Error::window_obscured` if the window is obscured.
-.proc SetPortForWindowIdAndAdjustForEntries
-        sta     getwinport_params::window_id
-        MGTK_CALL MGTK::GetWinPort, getwinport_params
-    IF ZERO                     ; not MGTK::Error::window_obscured
-        jsr     AdjustWindowPortForEntries
-    END_IF
-        rts
-.endproc ; SetPortForWindowIdAndAdjustForEntries
 
 ;;; Used for all sorts of windows, not just file windows.
 ;;; For file windows, used for drawing headers (sometimes);
@@ -1682,7 +1673,7 @@ param   .addr
         .addr   param
 .endmacro
 
-.proc LaunchFileByPathImpl
+.proc LaunchFileBySrcPathImpl
         ENTRY_POINTS_FOR_BIT7_FLAG sys_disk, normal_disk, sys_prompt_flag
 
         ;; --------------------------------------------------
@@ -1821,7 +1812,7 @@ invoke_table := * - (4 * IconType::VOL_COUNT)
         INVOKE_TABLE_ENTRY      interpreter, str_binscii       ; encoded
         INVOKE_TABLE_ENTRY      _InvokeLink, 0                 ; link
         INVOKE_TABLE_ENTRY      interpreter, str_chip8         ; chip8
-        INVOKE_TABLE_ENTRY      InvokeDeskAccByPath, 0         ; desk_accessory
+        INVOKE_TABLE_ENTRY      _InvokeDeskAccByPath, 0        ; desk_accessory
         INVOKE_TABLE_ENTRY      basic, 0                       ; basic
         INVOKE_TABLE_ENTRY      interpreter, str_intbasic      ; intbasic
         INVOKE_TABLE_ENTRY      fallback, 0                    ; variables
@@ -1913,6 +1904,7 @@ _CheckBasisSystem        := _CheckBasixSystemImpl::basis
 .endproc ; _AppendToInvokerInterpreter
 
 ;;; --------------------------------------------------
+;;; Input: `src_path_buf` set to target path
 
 .proc _OpenFolder
         tsx
@@ -1921,7 +1913,6 @@ _CheckBasisSystem        := _CheckBasixSystemImpl::basis
         jsr     OpenWindowForPath ; do not tail-call optimize!
         rts
 .endproc ; _OpenFolder
-
 
 ;;; --------------------------------------------------
 ;;; Invoke a Preview DA
@@ -1932,96 +1923,14 @@ _CheckBasisSystem        := _CheckBasixSystemImpl::basis
         CALL    GetIconToAnimate, AX=#src_path_buf
         tay
         plax
-        jmp     InvokeDeskAccByPathWithIcon
+        jmp     _InvokeDeskAccByPathWithIcon
 .endproc ; _InvokePreview
 
 ;;; --------------------------------------------------
-
-.proc _InvokeLink
-        jsr     ReadLinkFile
-        RTS_IF CS
-        jmp     LaunchFileByPath
-.endproc ; _InvokeLink
-
-;;; --------------------------------------------------
-
-;;; Scrambles: `INVOKER_INTERPRETER`
-.proc _MakeSrcPathAbsolute
-        ;; Already absolute?
-    IF u8 src_path_buf+1 <> #'/'
-        ;; Get prefix and append path
-        CALL    _MakeRelPathAbsoluteIntoInvokerInterpreter, AX=#src_path_buf
-
-        ;; Copy back to original buffer
-        CALL    CopyToSrcPath, AX=#INVOKER_INTERPRETER
-    END_IF
-
-        rts
-.endproc ; _MakeSrcPathAbsolute
-
-;;; --------------------------------------------------
-
-        DEFINE_GET_PREFIX_PARAMS get_prefix_params, INVOKER_INTERPRETER
-
-.endproc ; LaunchFileByPathImpl
-LaunchFileByPathOnSystemDisk := LaunchFileByPathImpl::sys_disk
-LaunchFileByPath := LaunchFileByPathImpl::normal_disk
-LaunchFileByPathWithInterpreter := LaunchFileByPathImpl::launch
-
-;;; ============================================================
-
-;;; Inputs: `src_path_buf` has path to LNK file
-;;; Output: C=0, `src_path_buf` has target on success
-;;;         C=1 and alert is shown on error
-
-.proc ReadLinkFile
-        read_buf := $800
-
-    DO
-        MLI_CALL OPEN, open_params
-        bcs     err
-        lda     open_params::ref_num
-        sta     read_params::ref_num
-        sta     close_params::ref_num
-        MLI_CALL READ, read_params
-        php
-        MLI_CALL CLOSE, close_params
-        plp
-        bcs     err
-
-      IF u8 read_params::trans_count >= #kLinkFilePathLengthOffset
-
-        ldx     #kCheckHeaderLength-1
-       DO
-        IF u8 read_buf,x <> check_header,x GOTO bad
-       WHILE dex : POS
-
-        CALL    CopyToSrcPath, AX=#read_buf + kLinkFilePathLengthOffset
-        RETURN  C=0
-      END_IF
-
-bad:    lda     #kErrUnknown
-err:    jsr     ShowAlert       ; arbitrary ProDOS error or `kErrUnknown`
-        ASSERT_EQUALS ::kAlertResultTryAgain, 0
-        REDO_IF ZERO
-    DONE
-        RETURN  C=1
-
-check_header:
-        .byte   kLinkFileSig1Value, kLinkFileSig2Value, kLinkFileCurrentVersion
-        kCheckHeaderLength = * - check_header
-
-        DEFINE_OPEN_PARAMS open_params, src_path_buf, $1C00
-        DEFINE_READWRITE_PARAMS read_params, read_buf, kLinkFileMaxSize
-        DEFINE_CLOSE_PARAMS close_params
-
-.endproc ; ReadLinkFile
-
-;;; ============================================================
 ;;; Invoke a DA, with path set to first file selection
 ;;; Input: `src_path_buf` has DA absolute path
 
-.proc InvokeDeskAccByPath
+.proc _InvokeDeskAccByPath
         ;; * Can't use `dst_path_buf` as it is within DA_IO_BUFFER
         ;; * Can't use `src_path_buf` as it holds file selection
         COPY_STRING src_path_buf, tmp_path_buf ; Use this to launch the DA
@@ -2040,16 +1949,19 @@ check_header:
 
         CALL    GetIconToAnimate, AX=#tmp_path_buf
         tay
-        FALL_THROUGH_TO InvokeDeskAccByPathWithIcon, AX=#tmp_path_buf
-.endproc ; InvokeDeskAccByPath
+        FALL_THROUGH_TO _InvokeDeskAccByPathWithIcon, AX=#tmp_path_buf
+.endproc ; _InvokeDeskAccByPath
 
-;;; ============================================================
-;;; Invoke Desk Accessory
+;;; --------------------------------------------------
+;;; Invoke Desk Accessory. Used for:
+;;; * Launching DA directly, e.g. via Apple menu, double-click, etc.
+;;; * Launching file preview
 ;;; Input: A,X = DA pathname (relative is OK)
 ;;;        Y = icon id to animate ($FF for none)
+;;; Note that `src_path_buf` is *not* used as that contains the path
+;;; to the first selected file, e.g. file to preview.
 
-        PROC_USED_IN_OVERLAY    ; Prevent DA overlay from trashing SMC
-.proc InvokeDeskAccByPathWithIcon
+.proc _InvokeDeskAccByPathWithIcon
         stax    open_params::pathname
 
         tya
@@ -2125,7 +2037,91 @@ main_length:    .word   0
         DEFINE_READWRITE_PARAMS read_params, DA_LOAD_ADDRESS, kDAMaxSize
         DEFINE_CLOSE_PARAMS close_params
 
-.endproc ; InvokeDeskAccByPathWithIcon
+.endproc ; _InvokeDeskAccByPathWithIcon
+
+;;; --------------------------------------------------
+;;; Input: `src_path_buf` set to target path
+
+.proc _InvokeLink
+        jsr     ReadLinkFile
+        RTS_IF CS
+        jmp     LaunchFileBySrcPath
+.endproc ; _InvokeLink
+
+;;; --------------------------------------------------
+
+;;; Scrambles: `INVOKER_INTERPRETER`
+.proc _MakeSrcPathAbsolute
+        ;; Already absolute?
+    IF u8 src_path_buf+1 <> #'/'
+        ;; Get prefix and append path
+        CALL    _MakeRelPathAbsoluteIntoInvokerInterpreter, AX=#src_path_buf
+
+        ;; Copy back to original buffer
+        CALL    CopyToSrcPath, AX=#INVOKER_INTERPRETER
+    END_IF
+
+        rts
+.endproc ; _MakeSrcPathAbsolute
+
+;;; --------------------------------------------------
+
+        DEFINE_GET_PREFIX_PARAMS get_prefix_params, INVOKER_INTERPRETER
+
+.endproc ; LaunchFileBySrcPathImpl
+LaunchFileBySrcPathOnSystemDisk := LaunchFileBySrcPathImpl::sys_disk
+LaunchFileBySrcPath := LaunchFileBySrcPathImpl::normal_disk
+LaunchFileBySrcPathWithInterpreter := LaunchFileBySrcPathImpl::launch
+
+;;; ============================================================
+
+;;; Inputs: `src_path_buf` has path to LNK file
+;;; Output: C=0, `src_path_buf` has target on success
+;;;         C=1 and alert is shown on error
+
+.proc ReadLinkFile
+        read_buf := $800
+
+    DO
+        MLI_CALL OPEN, open_params
+        bcs     err
+        lda     open_params::ref_num
+        sta     read_params::ref_num
+        sta     close_params::ref_num
+        MLI_CALL READ, read_params
+        php
+        MLI_CALL CLOSE, close_params
+        plp
+        bcs     err
+
+      IF u8 read_params::trans_count >= #kLinkFilePathLengthOffset
+
+        ldx     #kCheckHeaderLength-1
+       DO
+        IF u8 read_buf,x <> check_header,x GOTO bad
+       WHILE dex : POS
+
+        CALL    CopyToSrcPath, AX=#read_buf + kLinkFilePathLengthOffset
+        RETURN  C=0
+      END_IF
+
+bad:    lda     #kErrUnknown
+err:    jsr     ShowAlert       ; arbitrary ProDOS error or `kErrUnknown`
+        ASSERT_EQUALS ::kAlertResultTryAgain, 0
+        REDO_IF ZERO
+    DONE
+        RETURN  C=1
+
+check_header:
+        .byte   kLinkFileSig1Value, kLinkFileSig2Value, kLinkFileCurrentVersion
+        kCheckHeaderLength = * - check_header
+
+        DEFINE_OPEN_PARAMS open_params, src_path_buf, $1C00
+        DEFINE_READWRITE_PARAMS read_params, read_buf, kLinkFileMaxSize
+        DEFINE_CLOSE_PARAMS close_params
+
+.endproc ; ReadLinkFile
+
 
 ;;; ============================================================
 ;;; Copy the string at $06 to target at A,X
@@ -2388,7 +2384,7 @@ done:   rts
 
     IF A = #kOperationFailed
         CALL    CopyRAMCardPrefix, AX=#operation_dst_path
-        jmp     UpdateActivateReloadAndRefreshWindowForOperationDstPath
+        jmp     ActivateReloadAndRefreshWindowOrUpdateUsedFreeForOperationDstPath
     END_IF
 
         ;; Success!
@@ -2415,8 +2411,8 @@ use_entry_path:
         copy16  #entry_path, ptr
         FALL_THROUGH_TO launch
 
-launch: CALL    CopyPtr1ToBuf, AX=#INVOKER_PREFIX
-        jmp     LaunchFileByPath
+launch: CALL    CopyPtr1ToBuf, AX=#src_path_buf
+        jmp     LaunchFileBySrcPath
 
 entry_num:
         .byte   0
@@ -2530,15 +2526,15 @@ CmdAbout := AboutDialogProc
 ;;; ============================================================
 
 .proc CmdAboutThisApple
-        FALL_THROUGH_TO LaunchPassedPathOnSystemDisk, AX=#str_about_this_apple
+        FALL_THROUGH_TO LaunchFileByPathOnSystemDisk, AX=#str_about_this_apple
 .endproc ; CmdAboutThisApple
 
 ;;; ============================================================
 
-.proc LaunchPassedPathOnSystemDisk
+.proc LaunchFileByPathOnSystemDisk
         CALL    CopyToSrcPath
-        TAIL_CALL LaunchFileByPathOnSystemDisk
-.endproc ; LaunchPassedPathOnSystemDisk
+        TAIL_CALL LaunchFileBySrcPathOnSystemDisk
+.endproc ; LaunchFileByPathOnSystemDisk
 
 ;;; ============================================================
 
@@ -2580,7 +2576,7 @@ skip:   iny
         stx     path
 
         ;; Allow arbitrary types in menu (e.g. folders)
-        jmp     LaunchFileByPathOnSystemDisk
+        jmp     LaunchFileBySrcPathOnSystemDisk
 .endproc ; CmdDeskAccImpl
 CmdDeskAcc      := CmdDeskAccImpl::start
 
@@ -2680,7 +2676,7 @@ CmdDeskAcc      := CmdDeskAccImpl::start
 
         RTS_IF A = #kOperationCanceled
 
-        FALL_THROUGH_TO UpdateActivateReloadAndRefreshWindowForOperationDstPath
+        FALL_THROUGH_TO ActivateReloadAndRefreshWindowOrUpdateUsedFreeForOperationDstPath
 
 .endproc ; CmdCopySelection
 
@@ -2689,20 +2685,18 @@ CmdDeskAcc      := CmdDeskAccImpl::start
 ;;; Input: `operation_dst_path` is path to consider
 ;;; NOTE: Updates all same-volume window used/free values, even if there is no
 ;;; matching window to activate/reload/refresh.
-.proc UpdateActivateReloadAndRefreshWindowForOperationDstPath
-        ;; See if there's a window we should activate later.
+.proc ActivateReloadAndRefreshWindowOrUpdateUsedFreeForOperationDstPath
+        ;; Does it have an open window?
         CALL    FindWindowForPath, AX=#operation_dst_path
-        pha                     ; save for later
+    IF NOT ZERO
+        ;; Yes - refresh it
+        ;; (Implicitly updates used/free for any same-volume windows.)
+        TAIL_CALL ActivateReloadAndRefreshWindow
+    END_IF
 
-        ;; Update cached used/free for all same-volume windows
-        CALL    UpdateUsedFreeViaPath, AX=#operation_dst_path
-
-        ;; Select/refresh window if there was one
-        pla
-        jne     ActivateReloadAndRefreshWindow
-
-        rts
-.endproc ; UpdateActivateReloadAndRefreshWindowForOperationDstPath
+        ;; No - update used/free for any same-volume windows
+        TAIL_CALL UpdateUsedFreeViaPath, AX=#operation_dst_path
+.endproc ; ActivateReloadAndRefreshWindowOrUpdateUsedFreeForOperationDstPath
 
 ;;; ============================================================
 ;;; Copy string at ($6) to `operation_src_path`, string at ($8) to `operation_dst_path`,
@@ -2895,7 +2889,7 @@ maybe_open_file:
         jne     ShowAlert       ; `ERR_INVALID_PATHNAME`
         CALL    CopyToSrcPath, AX=#operation_src_path
 
-        jmp     LaunchFileByPath
+        jmp     LaunchFileBySrcPath
 .endproc ; CmdOpen
 CmdOpenThenCloseCurrent := CmdOpen::open_then_close_current
 CmdOpenFromDoubleClick := CmdOpen::from_double_click
@@ -3106,7 +3100,7 @@ start:
         bcs     error
 
         ;; Update cached used/free for all same-volume windows and refresh
-        CALL    UpdateActivateReloadAndRefreshWindow, A=active_window_id
+        CALL    ActivateReloadAndRefreshWindow, A=active_window_id
         RTS_IF NE
 
         ;; Select and rename the file
@@ -3770,9 +3764,9 @@ found:  lda     DEVLST,x
         lda     selected_window_id
         ASSERT_EQUALS ::kDesktopWindowId, 0
       IF NOT_ZERO               ; windowed (not desktop); refresh needed
-        cmp     active_window_id
-        IF ZERO JUMP ClearAndDrawActiveWindowEntries ; active - just repaint
-        jmp     ActivateWindow  ; inactive - activate, it will repaint
+        IF A = active_window_id THEN \
+          TAIL_CALL ClearAndDrawActiveWindowEntries ; active - just repaint
+        TAIL_CALL ActivateWindow  ; inactive - activate, it will repaint
       END_IF
     END_IF
 
@@ -3788,7 +3782,7 @@ found:  lda     DEVLST,x
         RTS_IF A = #kOperationCanceled
 
         SET_BIT7_FLAG validate_windows_flag
-        jmp     UpdateActivateAndRefreshSelectedWindow
+        TAIL_CALL ActivateReloadAndRefreshWindow, A=selected_window_id
 .endproc ; CmdDeleteSelection
 
 ;;; ============================================================
@@ -3916,7 +3910,7 @@ CmdRenameWithDefaultNameGiven := CmdRename::ep2 ; A,X = name
         jsr     ApplyCaseBits   ; applies `stashed_name` to `src_path_buf`
 
         ;; Update cached used/free for all same-volume windows, and refresh
-        CALL    UpdateActivateReloadAndRefreshWindow, A=selected_window_id
+        CALL    ActivateReloadAndRefreshWindow, A=selected_window_id
         RTS_IF NE
 
         ;; If operation failed, then just leave the default name.
@@ -5465,9 +5459,11 @@ arbitrary_target:
         jsr     ApplyCaseBits ; applies `stashed_name` to `src_path_buf`
 
         ;; --------------------------------------------------
-        ;; Update cached used/free for all same-volume windows, and refresh
+        ;; Ensure the target is visible
 
-        CALL    UpdateUsedFreeViaPath, AX=#dst_path_buf
+        ;; (This will either open a window or refresh an existing
+        ;; window. In either case, any the used/free for any
+        ;; same-volume windows will be updated.)
 
         jsr     SelectAndShowFileIconForPath
         RTS_IF CS
@@ -5504,24 +5500,6 @@ err:    TAIL_CALL ShowAlertOption, X=#AlertButtonOptions::OK
         lda     #ERR_FILE_NOT_FOUND
 alert:  jmp     ShowAlert       ; either `ERR_INVALID_PATHNAME` or `ERR_FILE_NOT_FOUND`
 .endproc ; CmdShowLink
-
-;;; ============================================================
-;;; Given a window, update used/free data for all same-volume windows,
-;;; then activate the window (if needed) and refresh the contents
-;;; (closing on error).
-;;; Same inputs/outputs as `ActivateReloadAndRefreshWindow`
-
-.proc UpdateActivateAndRefreshSelectedWindow
-        FALL_THROUGH_TO UpdateActivateReloadAndRefreshWindow, A=selected_window_id
-.endproc ; UpdateActivateAndRefreshSelectedWindow
-
-.proc UpdateActivateReloadAndRefreshWindow
-        pha
-        jsr     GetWindowPath   ; into A,X
-        jsr     UpdateUsedFreeViaPath
-        pla
-        jmp     ActivateReloadAndRefreshWindow
-.endproc ; UpdateActivateReloadAndRefreshWindow
 
 ;;; ============================================================
 ;;; Input: A = icon id
@@ -5641,13 +5619,6 @@ exception_flag:
         MGTK_CALL MGTK::SelectWindow, active_window_id
     END_IF
 
-        ;; Clear background
-        CALL    SetPortForWindowId, A=active_window_id ; CHECKED
-        pha                     ; A = obscured?
-    IF ZERO                     ; skip if obscured
-        jsr     EraseWindowBackground
-    END_IF
-
         ;; Remove old FileRecords
         lda     active_window_id
         pha                     ; A = `active_window_id`
@@ -5666,12 +5637,15 @@ exception_flag:
 
         ;; Load new FileRecords
         pla                     ; A = `active_window_id`
+        pha                     ; A = `active_window_id`
         jsr     CreateFileRecordsForRefreshedWindow
 
-        ;; Draw header
-        jsr     UpdateActiveWindowUsedFreeDisplayValues
-        pla                     ; A = obscured?
+        ;; Draw window
+        pla                     ; A = `active_window_id`
+        jsr     SetPortForWindowId ; CHECKED
     IF ZERO                     ; skip if obscured
+        jsr     UpdateActiveWindowUsedFreeDisplayValues
+        jsr     EraseWindowBackground
         jsr     CacheActiveWindowIconList
         jsr     DrawWindowHeader
     END_IF
@@ -6173,6 +6147,7 @@ no_win:
 
         CALL    CreateFileRecordsForNewWindow, A=cached_window_id
         ;; Updates `vol_blocks_used`/`vol_blocks_free` as well
+        ;; Implicitly updates any same-vol windows too.
 
         ;; --------------------------------------------------
         ;; Update used/free table
@@ -6802,9 +6777,10 @@ done:
         ;; drawing can be done using `IconTK::DrawIconRaw` in a
         ;; clipped port.
 
-        jsr     SetPortForWindowIdAndAdjustForEntries ; CHECKED
-        RTS_IF NOT_ZERO                               ; obscured
+        jsr     SetPortForWindowId ; CHECKED
+        RTS_IF NOT_ZERO            ; obscured
 
+        jsr     AdjustWindowPortForEntries
         jsr     PushPointers
         jsr     CacheActiveWindowIconList
         jsr     CachedIconsScreenToWindow
@@ -6907,61 +6883,6 @@ CachedIconsWindowToScreen := CachedIconsXToYImpl::w2s
         copy16  window_blocks_free_table-2,x, window_draw_blocks_free_table-2,x
         rts
 .endproc ; UpdateWindowUsedFreeDisplayValues
-
-;;; ============================================================
-;;; Refresh vol used/free for windows of same volume as path in A,X.
-;;; Input: A = window id
-
-.proc UpdateUsedFreeViaPath
-        ptr := $6
-
-        stax    ptr
-        jsr     PushPointers    ; save $06 = path
-
-        ;; Save original length
-        ldy     #0
-        lda     (ptr),y
-        pha
-
-        CALL    MakeVolumePath, AX=ptr
-
-        ;; Update `found_windows_count` and `found_windows_list`
-        CALL    FindWindowsForPrefix, AX=ptr
-
-        ;; Restore path length
-        pla
-        ldy     #0
-        sta     (ptr),y
-
-        ;; Determine if there are windows to update
-        jsr     PopPointers     ; $06 = vol path
-
-        IF u8 found_windows_count = #0 THEN \
-          RETURN                ; skip if nothing to update
-
-        CALL    CopyToSrcPath, AX=ptr
-        jsr     GetVolUsedFreeViaPath
-    IF ZS
-        ldy     found_windows_count
-        ;; Assert: non-zero per test above
-      DO
-        CALL    AssignWindowUsedFree, A=found_windows_list-1,y
-      WHILE dey : NOT_ZERO
-    END_IF
-
-        rts
-.endproc ; UpdateUsedFreeViaPath
-
-;;; Update `window_blocks_used_table`/`window_blocks_free_table`
-;;; Input: A = window_id, `vol_blocks_used`/`vol_blocks_free` set
-;;; Output: X = window_id*2, Y unchanged
-.proc AssignWindowUsedFree
-        asl     a
-        tax
-        copy16  vol_blocks_used, window_blocks_used_table-2,x ; 1-based to 0-based
-        copy16  vol_blocks_free, window_blocks_free_table-2,x
-        rts
-.endproc ; AssignWindowUsedFree
 
 ;;; ============================================================
 ;;; Find position of last segment of path at (A,X), return in Y.
@@ -7098,7 +7019,11 @@ new_window_flag:        .byte   0
         jsr     PushPointers
         jsr     SetCursorWatch ; before loading directory
 
-        jsr     GetVolUsedFreeViaPath ; uses `src_path_buf`
+        ;; NOTE: Implicitly updates any same-vol windows
+        ;; TODO: If we are simply opening a folder in an existing
+        ;; window then we could skip a `GET_FILE_INFO` call by copying
+        ;; the parent window's values instead.
+        jsr     GetVolUsedFreeViaSrcPath ; uses `src_path_buf`
 
         jsr     _DoOpen
         lda     open_params::ref_num
@@ -7351,16 +7276,42 @@ CreateFileRecordsForNewWindow := CreateFileRecordsForWindowImpl::new_window
 CreateFileRecordsForRefreshedWindow := CreateFileRecordsForWindowImpl::refresh_window
 
 ;;; ============================================================
+;;; Update `window_blocks_used_table`/`window_blocks_free_table`
+;;; Input: A = window_id, `vol_blocks_used`/`vol_blocks_free` set
+;;; Output: X = window_id*2, Y unchanged
+
+.proc AssignWindowUsedFree
+        asl     a
+        tax
+        copy16  vol_blocks_used, window_blocks_used_table-2,x ; 1-based to 0-based
+        copy16  vol_blocks_free, window_blocks_free_table-2,x
+        rts
+.endproc ; AssignWindowUsedFree
+
+;;; ============================================================
+;;; Refresh vol used/free for windows of same volume as path in A,X.
+
+.proc UpdateUsedFreeViaPath
+        CALL    CopyToSrcPath
+        FALL_THROUGH_TO GetVolUsedFreeViaSrcPath
+.endproc ; UpdateUsedFreeViaPath
+
+;;; ============================================================
 ;;; Inputs: `src_path_buf` set to full path (not modified)
 ;;; Outputs: Z=1 on success, `vol_blocks_used` and `vol_blocks_free` updated.
-;;; TODO: Skip if same-vol windows already have data.
+;;; Implicitly updates used/free for all same-volume windows
 
-.proc GetVolUsedFreeViaPath
+.proc GetVolUsedFreeViaSrcPath
         lda     src_path_buf
         pha                     ; A = original length
 
         ;; Strip to vol name - either end of string or next slash
         CALL    MakeVolumePath, AX=#src_path_buf
+
+        ;; Update `found_windows_count` and `found_windows_list`
+        jsr     PushPointers
+        CALL    FindWindowsForPrefix, AX=#src_path_buf
+        jsr     PopPointers
 
         ;; Get volume information
         jsr     GetSrcFileInfo
@@ -7376,8 +7327,18 @@ CreateFileRecordsForRefreshedWindow := CreateFileRecordsForWindowImpl::refresh_w
         ;; total - used = free
         sub16   src_file_info_params::aux_type, vol_blocks_used, vol_blocks_free
 
+        ;; ----------------------------------------
+        ;; Update any same-volume windows
+
+        ldy     found_windows_count
+    IF NOT ZERO
+      DO
+        CALL    AssignWindowUsedFree, A=found_windows_list-1,y
+      WHILE dey : NOT_ZERO
+    END_IF
+
         RETURN  A=#0            ; success
-.endproc ; GetVolUsedFreeViaPath
+.endproc ; GetVolUsedFreeViaSrcPath
 
 vol_blocks_free:  .word   0
 vol_blocks_used:  .word   0
@@ -9163,6 +9124,8 @@ kMaxAnimationStep = 7
         ;; --------------------------------------------------
         ;; Animate it
 
+        jsr     InitSetDesktopPort
+
         bit     close_flag
         bpl     _AnimateOpen
         bmi     _AnimateClose   ; always
@@ -9183,7 +9146,6 @@ table:
         ;; If N in 2..13, erase N-2 (i.e. 0..11, 2 behind)
 
         copy8   #0, step
-        jsr     InitSetDesktopPort
 
     DO
         MGTK_CALL MGTK::WaitVBL
@@ -9218,7 +9180,6 @@ table:
         ;; If N in -2..9, erase N+2 (0..11, i.e. 2 behind)
 
         copy8   #kMaxAnimationStep, step
-        jsr     InitSetDesktopPort
 
     DO
         MGTK_CALL MGTK::WaitVBL
@@ -12850,7 +12811,7 @@ ok:     RETURN  A=#0
         ;; Construct path and execute it
         CALL    CopyToSrcPath, AX=#str_startup_items
         CALL    AppendFilenameToSrcPath, AX=#filename_buf
-        CALL    LaunchFileByPathOnSystemDisk
+        CALL    LaunchFileBySrcPathOnSystemDisk
 
         pla
         tax
