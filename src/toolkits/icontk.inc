@@ -7,7 +7,7 @@
 .scope IconTK
 
 InitToolKit     = $00   ; { .byte headersize, .addr a_polybuf, .word bufsize,
-                        ;   .addr a_typemap, .addr a_heap }
+                        ;   .addr a_typemap, .addr a_typemap_sm, .addr a_heap }
 AllocIcon       = $01   ; { .byte icon, .addr IconEntry }
 HighlightIcon   = $02   ; { .byte icon }
 DrawIconRaw     = $03   ; { .byte icon }
@@ -123,11 +123,11 @@ kIconEntryStateHighlighted = %01000000 ; bit6
 kIconEntryWinIdMask        = %00001111
 
 ;;; Masks for IconEntry::flags
-kIconEntryFlagsFixed            = %10000000
-kIconEntryFlagsDropTarget       = %01000000
-kIconEntryFlagsNotDropSource    = %00100000
-kIconEntryFlagsSmall            = %00010000
-kIconEntryFlagsDirectory        = %00001000
+kIconEntryFlagsFixed            = %10000000 ; e.g. list view
+kIconEntryFlagsDropTarget       = %01000000 ; e.g. directory, trash, app
+kIconEntryFlagsNotDropSource    = %00100000 ; e.g. trash
+kIconEntryFlagsSmall            = %00010000 ; e.g. small icon view, list view
+kIconEntryFlagsDirectory        = %00001000 ; e.g. volume, folder, system folder
 
 ;;; Metrics
 kIconRenameLineEditWidth = kMaxFilenameLength * kSystemFontWidth + kTextBoxTextHOffset * 2 - 1
@@ -152,13 +152,13 @@ kMaxIconTotalWidth      = 115   ; width of " MMMMMMMMMMMMMMM "
         maskbits        .addr
 .endstruct
 
-.macro  DEFINE_ICON_RESOURCE name, mapbits, mapwidth, dx, dy, maskbits
+.macro  DEFINE_ICON_RESOURCE name, mapbits, dx, dy, maskbits
 .params name
         ;; First part is MGTK::MapInfo without leading viewloc
         .addr   mapbits
-        .byte   mapwidth
-        .byte   0             ; reserved
-        .word   0, 0, dx, dy  ; maprect
+        .byte   1 + ((dx)-1) / 7     ; mapwidth
+        .byte   0                    ; reserved
+        .word   0, 0, (dx)-1, (dy)-1 ; maprect
         ;; Next part is link to mask
         .addr   maskbits
 .endparams

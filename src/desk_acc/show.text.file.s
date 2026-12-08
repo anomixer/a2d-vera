@@ -226,13 +226,13 @@ remainder:      .word   0       ; (out)
         MGTK_CALL MGTK::SetCursor, MGTK::SystemCursor::pointer
         jsr     InitScrollBar
         MGTK_CALL MGTK::FlushEvents
-        FALL_THROUGH_TO InputLoop
+        FALL_THROUGH_TO EventLoop
 .endproc ; Init
 
 ;;; ============================================================
-;;; Main Input Loop
+;;; Main Event Loop
 
-.proc InputLoop
+.proc EventLoop
     REPEAT
         JSR_TO_MAIN JUMP_TABLE_SYSTEM_TASK
 
@@ -244,7 +244,7 @@ remainder:      .word   0       ; (out)
         jsr OnButtonDown
       END_IF
     FOREVER
-.endproc ; InputLoop
+.endproc ; EventLoop
 
 ;;; ============================================================
 
@@ -329,13 +329,13 @@ no_mod:
 .endproc ; OnCloseClick
 
 .proc DoClose
-        ;; Don't return to `InputLoop`
+        ;; Don't return to `EventLoop`
         pla
         pla
         JSR_TO_MAIN CloseFile
         MGTK_CALL MGTK::CloseWindow, winfo
         JSR_TO_MAIN JUMP_TABLE_CLEAR_UPDATES
-        rts                     ; exits input loop
+        rts                     ; exits event loop
 .endproc ; DoClose
 
 ;;; ============================================================
@@ -519,8 +519,7 @@ ForceScrollBottom := ScrollBottom::force
         copy16  first_visible_line, muldiv_params::numerator
         copy16  max_visible_line, muldiv_params::denominator
         MGTK_CALL MGTK::MulDiv, muldiv_params
-        lda     muldiv_params::result+1
-    IF NOT_ZERO
+    IF u8 muldiv_params::result+1 <> #0
         lda     #kVScrollMax
     ELSE
         lda     muldiv_params::result
@@ -924,9 +923,7 @@ prep:   lda     #$00
 
 .proc InitScrollBar
         ldx     #MGTK::activatectl_activate
-        lda     max_visible_line
-        ora     max_visible_line+1
-    IF ZERO
+    IF u16 max_visible_line = #0
         ;; File entirely fits; deactivate scrollbar
         ldx     #MGTK::activatectl_deactivate
     END_IF

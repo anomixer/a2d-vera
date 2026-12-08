@@ -63,22 +63,20 @@ pencopy:        .byte MGTK::pencopy
 
         MGTK_CALL MGTK::HideCursor
         MGTK_CALL MGTK::FlushEvents
-        FALL_THROUGH_TO InputLoop
+        FALL_THROUGH_TO EventLoop
 .endproc ; Init
 
 ;;; ============================================================
-;;; Main Input Loop
+;;; Main Event Loop
 
-.proc InputLoop
+.proc EventLoop
     REPEAT
         MGTK_CALL MGTK::GetEvent, event_params
         lda     event_params + MGTK::Event::kind
         BREAK_IF A = #MGTK::EventKind::button_down ; was clicked?
         BREAK_IF A = #MGTK::EventKind::key_down ; any key?
 
-        lda     counter
-        ora     counter+1
-      IF ZERO
+      IF u16 counter = #0
         copy16  #kCountdown, counter
         jsr     InitMaze
       END_IF
@@ -96,7 +94,7 @@ pencopy:        .byte MGTK::pencopy
 
         MGTK_CALL MGTK::ShowCursor
         rts
-.endproc ; InputLoop
+.endproc ; EventLoop
 
 kSecondsBetweenMazes = 10
 kCountdown = kNumCells + 60 * kSecondsBetweenMazes
@@ -280,9 +278,7 @@ StepMaze := DoMaze::step
 
 ;;; Output: C=1 if stack empty, else X,Y = col,row
 .proc PopCell
-        lda     stack_size
-        ora     stack_size+1
-    IF ZERO
+    IF u16 stack_size = #0
         sec
         rts
     END_IF

@@ -477,6 +477,7 @@ offset_table:
         stx     saved_stack
         MGTK_CALL MGTK::FindWindow, findwindow_params
         lda     findwindow_params::which_area
+        ASSERT_EQUALS MGTK::Area::desktop, 0
     IF ZERO
         ;; Click on desktop
         lda     #kDesktopWindowId
@@ -531,8 +532,7 @@ offset_table:
         maybe_select_parent_flag := *+1
         lda     #SELF_MODIFIED_BYTE
     IF NS
-        lda     selected_icon_count
-      IF ZERO
+      IF u8 selected_icon_count = #0
         ;; Try to select the window's parent icon.
         lda     active_window_id
         ASSERT_EQUALS ::kDesktopWindowId, 0
@@ -569,10 +569,8 @@ window_click:
         sta     findcontrolex_params::window_id
 
         MGTK_CALL MGTK::FindControlEx, findcontrolex_params
-        lda     findcontrol_params::which_ctl
 
-        ASSERT_EQUALS MGTK::Ctl::not_a_control, 0
-    IF ZERO
+    IF u8 findcontrol_params::which_ctl = #MGTK::Ctl::not_a_control
         ;; Ignore clicks in the header area
         copy8   clicked_window_id, screentowindow_params::window_id
         MGTK_CALL MGTK::ScreenToWindow, screentowindow_params
@@ -663,8 +661,7 @@ h_proc_hi:        .hibytes ScrollNoOp, ScrollLeft, ScrollRight, ScrollPageLeft, 
 .proc _TrackThumb
         copy8   findcontrol_params::which_ctl, trackthumb_params::which_ctl
         MGTK_CALL MGTK::TrackThumb, trackthumb_params
-        lda     trackthumb_params::thumbmoved
-        RTS_IF ZERO
+        RTS_IF u8 trackthumb_params::thumbmoved = #0
 
         IF u8 trackthumb_params::which_ctl = #MGTK::Ctl::vertical_scroll_bar \
           JUMP ScrollTrackVThumb
@@ -764,11 +761,10 @@ check_drag:
 
         jsr     _ActivateClickedWindow ; no-op if already active
 
-        lda     selected_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-        RTS_IF ZERO
+        IF u8 selected_window_id = #::kDesktopWindowId \
+          RETURN
 
-        jmp     ScrollUpdate
+        TAIL_CALL ScrollUpdate
     END_IF
 
         ;; ----------------------------------------
@@ -824,10 +820,9 @@ check_drag:
 
         ;; Trash?
     IF A = trash_icon_num
-        lda     selected_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-        IF ZERO JUMP CmdEject
-        jmp     CmdDeleteSelection
+        IF u8 selected_window_id = #::kDesktopWindowId THEN \
+          TAIL_CALL CmdEject
+        TAIL_CALL CmdDeleteSelection
     END_IF
 
         ;; Desktop?
@@ -980,8 +975,7 @@ prev_selected_icon:
 
 .proc _MaybeUpdateDropTargetFromName
         ;; Did we previously stash an icon's name?
-        lda     stashed_name
-    IF NOT_ZERO
+    IF u8 stashed_name <> #0
         ;; Try to find the icon by name.
         ldy     active_window_id
         CALL    FindIconByName, AX=#stashed_name
@@ -1107,9 +1101,7 @@ event_loop:
         CALL    RemoveFromSelectionList, A=icon_param
         END_IF
 
-        lda     window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-        IF ZERO
+        IF u8 window_id = #::kDesktopWindowId
         ITK_CALL IconTK::DrawIcon, icon_param
         ELSE
         ITK_CALL IconTK::DrawIconRaw, icon_param ; CHECKED (drag select)
@@ -1125,9 +1117,7 @@ event_loop:
 
         ;; --------------------------------------------------
         ;; Check movement threshold
-        lda     window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-    IF NOT_ZERO
+    IF u8 window_id <> #::kDesktopWindowId
         jsr     _CoordsScreenToWindow
     END_IF
 
@@ -1323,8 +1313,7 @@ clicked_window_id := _ActivateClickedWindow::window_id
 ;;; Output: 0 if no change,
 
 .proc CheckDiskInsertedEjected
-        lda     disk_in_device_table
-    IF NOT_ZERO
+    IF u8 disk_in_device_table <> #0
         jsr     CheckDisksInDevices
         ldx     disk_in_device_table
       DO
@@ -1463,9 +1452,7 @@ last_disk_in_devices_table:
         ;; Windows
 
         jsr     _UncheckViewMenuItem
-        lda     active_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-    IF NOT_ZERO
+    IF u8 active_window_id <> #::kDesktopWindowId
         jsr     GetActiveWindowViewBy
         and     #DeskTopSettings::kViewByIndexMask
         tax
@@ -1819,7 +1806,7 @@ invoke_table := * - (4 * IconType::VOL_COUNT)
         INVOKE_TABLE_ENTRY      launch, 0                      ; system
         INVOKE_TABLE_ENTRY      launch, 0                      ; application
         ;; Small Icon types skipped via math below
-        ASSERT_RECORD_TABLE_SIZE invoke_table, IconType::COUNT - IconType::SMALL_COUNT, 4
+        ASSERT_RECORD_TABLE_SIZE invoke_table, IconType::COUNT, 4
 
 ;;; --------------------------------------------------
 ;;; Check `src_path_buf`'s ancestors to see if the desired interpreter
@@ -1988,9 +1975,7 @@ _CheckBasisSystem        := _CheckBasixSystemImpl::basis
         sta     close_params::ref_num
         MLI_CALL READ, read_header_params
 
-        lda     DAHeader::aux_length
-        ora     DAHeader::aux_length+1
-      IF NOT ZERO
+      IF u16 DAHeader::aux_length <> #0
         ;; Aux memory segment
         copy16  DAHeader::aux_length, read_params::request_count
         MLI_CALL READ, read_params
@@ -2280,8 +2265,7 @@ filerecords_free_start:
         copy8   #0, path_buf0
 
         ;; If there's a selection, put it in `path_buf0`
-        lda     selected_icon_count
-      IF NOT_ZERO
+      IF u8 selected_icon_count <> #0
         CALL    GetIconPath, A=selected_icon_list ; `operation_src_path` set to path; A=0 on success
         jne     ShowAlert       ; `ERR_INVALID_PATHNAME`
 
@@ -2794,8 +2778,7 @@ CmdDeskAcc      := CmdDeskAccImpl::start
         ;; Entry point from OA+SA+O / OA+SA+Down
 
 open_then_close_current:
-        lda     selected_icon_count
-        RTS_IF ZERO
+        RTS_IF u8 selected_icon_count = #0
 
         copy8   selected_window_id, window_id_to_close
         bpl     common          ; always
@@ -2805,8 +2788,7 @@ open_then_close_current:
 
         ;; Never close after open only.
 from_keyboard:
-        lda     selected_icon_count
-        RTS_IF ZERO
+        RTS_IF u8 selected_icon_count = #0
 
         copy8   #0, window_id_to_close
         beq     common          ; always
@@ -2832,26 +2814,24 @@ common:
         ;; Iterate selected icons
         ldx     #0
     DO
-        cpx     selected_icon_count
-        bne     next
-
+      IF X = selected_icon_count
         ;; Finish up...
 
         ;; Were any directories opened?
         dir_flag := *+1
         lda     #SELF_MODIFIED_BYTE ; bit7
-      IF NS
+       IF NS
         ;; Maybe close the previously active window, depending on source/modifiers
         jsr     MaybeCloseWindowAfterOpen
-      END_IF
+       END_IF
         rts
+      END_IF
 
-next:   txa
+        txa
         pha                     ; A = index
-        lda     selected_icon_list,x
 
-        ;; Trash?
-        IF A = trash_icon_num GOTO next_icon
+        lda     selected_icon_list,x
+      IF A <> trash_icon_num
 
         pha                     ; A = icon id
 
@@ -2862,13 +2842,14 @@ next:   txa
         ldy     #IconEntry::flags
         lda     (ptr),y
         and     #kIconEntryFlagsDirectory ; folder or volume?
-        beq     maybe_open_file ; nope
+        BREAK_IF ZERO ; nope
 
         ;; Directory
         SET_BIT7_FLAG dir_flag
 
         pla                     ; A = icon id
         jsr     OpenWindowForIcon
+      END_IF
 
 next_icon:
         pla                     ; A = index
@@ -2876,7 +2857,6 @@ next_icon:
     WHILE inx : NOT_ZERO        ; always
 
         ;; File (executable or data)
-maybe_open_file:
         pla                     ; A = icon id
         tax                     ; X = icon id
 
@@ -2950,8 +2930,7 @@ normal: lda     #0
         jsr     MaybeCloseWindowAfterOpen
 
         ;; Select by name (if not already done via close)
-        lda     selected_icon_count
-    IF ZERO
+    IF u8 selected_icon_count = #0
         CALL    SelectFileIconByName, AX=#INVOKER_FILENAME
     END_IF
 
@@ -3310,9 +3289,7 @@ concatenate:
         CONTINUE_IF NEG
 
 adjust:
-        lda     delta
-        ora     delta+1
-      IF NOT_ZERO
+      IF s16 delta <> #0
         inc     dirty
         add16   viewport+MGTK::Rect::topleft,x, delta, viewport+MGTK::Rect::topleft,x
         add16   viewport+MGTK::Rect::bottomright,x, delta, viewport+MGTK::Rect::bottomright,x
@@ -3320,8 +3297,7 @@ adjust:
 
     WHILE dex : dex : POS       ; next dimension
 
-        lda     dirty
-    IF NOT_ZERO
+    IF u8 dirty <> #0
         jsr     UpdateViewportAndRedrawActiveWindowEntriesAfterScroll
         jsr     ScrollUpdate
     END_IF
@@ -3336,9 +3312,7 @@ adjust:
         ENTRY_POINTS_FOR_BIT7_FLAG eject, check, eject_flag
 
         ;; Ensure that volumes are selected
-        lda     selected_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-    IF NOT_ZERO
+    IF u8 selected_window_id <> #::kDesktopWindowId
 done:   rts
     END_IF
 
@@ -3797,8 +3771,7 @@ found:  lda     DEVLST,x
 
 .proc CmdPaste
         ;; MacOS 6 behavior - no-op if clipboard is empty
-        lda     clipboard
-        RTS_IF ZERO
+        RTS_IF u8 clipboard = #0
 
         ldax    #clipboard
         ASSERT_NOT_EQUALS .hibyte(clipboard), 0
@@ -3839,9 +3812,7 @@ ep2:
         CALL    ActivateWindow, A=selected_window_id ; no-op if already active, or 0
 
         ;; If selection is in a window with View > by Name, refresh
-        lda     selected_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-    IF NOT_ZERO
+    IF u8 selected_window_id <> #::kDesktopWindowId
         jsr     GetSelectionViewBy
       IF A = #DeskTopSettings::kViewByName
         txa                     ; X = window id
@@ -4292,8 +4263,7 @@ file_char:
         jsr     GetKeyboardSelectableIconsSorted
     END_IF
 
-        lda     num_filenames
-    IF NOT_ZERO
+    IF u8 num_filenames <> #0
 
         ;; Find a match.
         jsr     _FindMatch
@@ -4373,8 +4343,7 @@ typedown_buf:
         pha
 
         tax
-        lda     window_entry_count_table,x
-      IF NOT ZERO
+      IF u8 window_entry_count_table,x <> #0
         jsr     ClearSelection
       END_IF
 
@@ -4734,8 +4703,7 @@ _PreamblePreCached:
         sub16   viewport+MGTK::Rect::bottomright,x, viewport+MGTK::Rect::topleft,x, viewport_size,x
     WHILE dex : dex : POS       ; next dimension
 
-        lda     cached_window_icon_count
-    IF ZERO
+    IF u8 cached_window_icon_count = #0
         ;; If no icons in window, the viewport is fine.
         COPY_STRUCT MGTK::Rect, viewport, ubox
         rts
@@ -5611,12 +5579,15 @@ exception_flag:
         ;; Clear selection
         jsr     ClearSelection
 
+        SET_BIT7_FLAG needs_erase_flag
+
         ;; Bring window to front if needed
         pla                     ; A = window_id
     IF A <> active_window_id
         sta     active_window_id
         sta     focused_window_id
         MGTK_CALL MGTK::SelectWindow, active_window_id
+        CLEAR_BIT7_FLAG needs_erase_flag
     END_IF
 
         ;; Remove old FileRecords
@@ -5645,13 +5616,17 @@ exception_flag:
         jsr     SetPortForWindowId ; CHECKED
     IF ZERO                     ; skip if obscured
         jsr     UpdateActiveWindowUsedFreeDisplayValues
-        jsr     EraseWindowBackground
+        IF bit needs_erase_flag : NS THEN \
+          jsr     EraseWindowBackground
         jsr     CacheActiveWindowIconList
         jsr     DrawWindowHeader
     END_IF
 
         ;; Create icons and draw contents
         jmp     RefreshActiveWindow
+
+needs_erase_flag:
+        .byte 0                 ; bit7
 .endproc ; _ActivateReloadAndRefreshWindow
 
 .endproc ; ActivateReloadAndRefreshWindow
@@ -5732,7 +5707,7 @@ exception_flag:
     IF NC                       ; is not `kWindowToDirIconNone`
         tya
     END_IF
-        sta     icon
+        sta     parent_icon
 
         ;; --------------------------------------------------
         ;; Prep for animation
@@ -5779,12 +5754,12 @@ exception_flag:
         ;; --------------------------------------------------
         ;; Un-dim the parent icon (if any)
 
-        icon := *+1
+        parent_icon := *+1
         lda     #SELF_MODIFIED_BYTE
     IF NOT_ZERO
         sta     icon_param
         ITK_CALL IconTK::UndimIcon, icon_param
-        ;; Assert: `icon` == `anim_icon`, and will get redrawn next.
+        ;; Assert: `parent_icon` == `anim_icon`, and will get redrawn next.
     END_IF
 
         ;; --------------------------------------------------
@@ -6388,8 +6363,7 @@ err:    RETURN  C=1
         ;; Draw each list view row
         ldx     #0              ; X = index
       REPEAT
-        cpx     cached_window_icon_count
-        beq     done
+        BREAK_IF X = cached_window_icon_count
         txa                     ; A = index
         pha
         lda     cached_window_icon_list,x
@@ -6409,6 +6383,9 @@ err:    RETURN  C=1
         ;; --------------------------------------------------
 done:
         rts
+
+file_record_ptr:
+        .addr   0
 
 ;;; --------------------------------------------------
 ;;; A = entry number
@@ -6449,10 +6426,8 @@ in_range:
 
         CALL    set_pos, AX=#kColLock
         jsr     _PrepareColLock
-        lda     text_buffer2
-    IF NOT ZERO
-        MGTK_CALL MGTK::DrawString, text_buffer2
-    END_IF
+        IF u8 text_buffer2 <> #0 THEN \
+          MGTK_CALL MGTK::DrawString, text_buffer2
 
         CALL    set_pos, AX=#kColType
         jsr     _PrepareColType
@@ -6740,8 +6715,7 @@ done:
 
 ;;; NOTE: May change `cached_window_id`
 .proc ClearSelection
-        lda     selected_icon_count
-        RTS_IF ZERO
+        RTS_IF u8 selected_icon_count = #0
 
         ;; --------------------------------------------------
         ;; Mark the icons as not highlighted
@@ -6958,9 +6932,7 @@ slash:  cpy     #1
       END_IF
 
         tax
-        lda     window_to_dir_icon_table-1,x
-        ASSERT_EQUALS ::kWindowToDirIconFree, 0
-        REDO_IF ZERO
+        REDO_IF u8 window_to_dir_icon_table-1,x = #::kWindowToDirIconFree
 
         CALL    GetWindowPath, A=window_num
         stax    ptr2
@@ -7254,13 +7226,9 @@ file_entry_to_file_record_mapping_table:
     END_IF
 
         plp                     ; C = check vol flag
-    IF CS
-        lda     selected_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-      IF ZERO
+    IF CS AND u8 selected_window_id = #::kDesktopWindowId
         ;; Volume icon - check that it's still valid.
         CALL    CheckDriveByIconNumber, A=icon_param, Y=#kCheckDriveDoNotShowUnexpectedErrors
-      END_IF
     END_IF
 
         ;; And return via saved stack.
@@ -7449,8 +7417,7 @@ vol_blocks_used:  .word   0
 ;;;
 ;;; Note: Assumes icons are in window coordinates.
 .proc AdjustViewportForNewIcons
-        lda     cached_window_icon_count
-    IF ZERO
+    IF u8 cached_window_icon_count = #0
         ;; This is to handle the case where an empty window is persisted
         ;; then a file is added and the window is restored. For at least
         ;; the single icon case it should not cause scrollbars to appear.
@@ -7695,19 +7662,14 @@ draw:   MGTK_CALL MGTK::DrawString, text_input_buf
 .endproc ; _PrepAvailable
 
 .proc _Measure
-        FALL_THROUGH_TO _MeasureString, AX=#text_input_buf
-.endproc ; _Measure
-
-;;; Measure text, pascal string address in A,X; result in A,X
-;;; String must be in LC area (visible to both main and aux code)
-.proc _MeasureString
         ptr := $6
         result := $8
 
+        ldax    #text_input_buf
         stax    ptr
         MGTK_CALL MGTK::StringWidth, ptr
         RETURN  AX=result
-.endproc ; _MeasureString
+.endproc ; _Measure
 
 .endproc ; DrawWindowHeader
 
@@ -7721,8 +7683,7 @@ draw:   MGTK_CALL MGTK::DrawString, text_input_buf
 .endif
 .proc ComputeIconsBBox
 
-        lda     cached_window_icon_count
-        RTS_IF ZERO
+        RTS_IF u8 cached_window_icon_count = #0
 
         copy8   cached_window_id, get_iconbb::window_id
         ITK_CALL IconTK::GetAllBounds, get_iconbb ; inits `iconbb_rect`
@@ -7982,10 +7943,7 @@ _CompareFileRecords_sort_by := _CompareFileRecords::sort_by
 
 ;;; Local variables on ZP
 PARAM_BLOCK, $50
-icon_type       .addr
-icon_flags      .byte
-icon_width_half .byte
-icon_height     .byte
+view_by         .byte
 
         ;; Updated based on view type
 initial_xcoord  .word
@@ -8022,8 +7980,7 @@ END_PARAM_BLOCK
         ;; Init/zero out the rest of the state
         copy16  icon_coords+MGTK::Point::xcoord, initial_xcoord
 
-        lda     #0
-        sta     icons_this_row
+        copy8   #0, icons_this_row
 
         ;; Copy `cached_window_icon_list` to temp location
         record_order_list := $800
@@ -8134,13 +8091,31 @@ records_base_ptr:
         bit     LCBANK1
         bit     LCBANK1
 
-        ;; Determine icon type
+        ;; Determine and assign `IconEntry::type`
+        CALL    DetermineIconType, AX=#name_tmp ; uses passed name and `src_file_info_params`
+        ldy     #IconEntry::type
+        sta     (icon_entry),y
+        pha                     ; A = icon type
+
+        ;; Determine and assign `IconEntry::flags`
         jsr     GetCachedWindowViewBy
         sta     view_by
-        CALL    DetermineIconType, AX=#name_tmp ; uses passed name and `src_file_info_params`
-        view_by := *+1
-        ldy     #SELF_MODIFIED_BYTE
-        jsr     _FindIconDetailsForIconType
+        pla                     ; A = icon type
+        tax                     ; X = icon type
+        lda     icontype_iconentryflags_table,x ; A = flags
+        ldx     view_by         ; set Z and N
+        ASSERT_EQUALS DeskTopSettings::kViewByIcon, 0
+    IF NOT_ZERO
+        ;; List View / Small Icon View
+        php
+        ora     #kIconEntryFlagsSmall
+        plp
+      IF NS
+        ora     #kIconEntryFlagsFixed
+      END_IF
+    END_IF
+        ldy     #IconEntry::flags
+        sta     (icon_entry),y
 
         ;; Copy name into `IconEntry`
         ldy     #IconEntry::name + kMaxFilenameLength
@@ -8148,6 +8123,11 @@ records_base_ptr:
     DO
         copy8   name_tmp,x, (icon_entry),y
     WHILE dey : dex : POS
+
+        ;; Assign `IconEntry::win_state`
+        lda     cached_window_id
+        ldy     #IconEntry::win_state
+        sta     (icon_entry),y
 
         ;; Assign location
         ldy     #IconEntry::iconx + .sizeof(MGTK::Point) - 1
@@ -8159,15 +8139,7 @@ records_base_ptr:
         jsr     GetCachedWindowViewBy
         ASSERT_EQUALS DeskTopSettings::kViewByIcon, 0
     IF ZERO
-        ;; Icon view: include x- and y-offset
-        ldy     #IconEntry::iconx
-        ldx     #0              ; loop over dimensions
-      DO
-        ;; First iteration: `icon_entry[IconEntry::iconx]` += `icon_width_half`
-        ;; Second iteration: `icon_entry[IconEntry::icony]` += `icon_height`
-        sub16_8 (icon_entry),y, icon_width_half,x, (icon_entry),y
-        iny
-      WHILE inx : X < #2
+        jsr     AdjustLargeIconPosition ; $06 is `IconEntry` ptr
     END_IF
 
         ;; Next col
@@ -8179,20 +8151,6 @@ records_base_ptr:
         copy16  initial_xcoord, icon_coords+MGTK::Point::xcoord
         copy8   #0, icons_this_row
     END_IF
-
-        ;; Assign `IconEntry::flags`
-        lda     icon_flags
-        ldy     #IconEntry::flags
-        sta     (icon_entry),y
-
-        ;; Assign `IconEntry::win_state`
-        lda     cached_window_id
-        ldy     #IconEntry::win_state
-        sta     (icon_entry),y
-
-        ;; Assign `IconEntry::type`
-        ldy     #IconEntry::type
-        copy8   icon_type, (icon_entry),y
 
         ;; If folder, see if there's an associated window
         lda     src_file_info_params::file_type
@@ -8222,56 +8180,8 @@ records_base_ptr:
 
 ;;; ============================================================
 ;;; Inputs: A = `IconType` member, Y = `DeskTopSettings::kViewByXXX` value
-;;; Outputs: Populates `icon_flags`, `icon_type`, `icon_width_half`, `icon_height`
+;;; Outputs: A = new `IconEntry::flags` value
 
-.proc _FindIconDetailsForIconType
-        ptr := $6
-
-        sty     view_by
-        jsr     PushPointers
-
-        ;; For populating `IconEntry::flags`
-        tay                     ; Y = `IconType`
-        copy8   icontype_iconentryflags_table,y, icon_flags
-
-        ;; Adjust type and flags based on view
-        view_by := *+1
-        lda     #SELF_MODIFIED_BYTE
-        ASSERT_EQUALS DeskTopSettings::kViewByIcon, 0
-    IF NOT_ZERO
-        ;; List View / Small Icon View
-        php
-        lda     icon_flags
-        ora     #kIconEntryFlagsSmall
-        plp
-      IF NS
-        ora     #kIconEntryFlagsFixed
-      END_IF
-        sta     icon_flags
-
-        lda     icontype_to_smicon_table,y
-        tay
-    END_IF
-
-        ;; For populating `IconEntry::type`
-        sty     icon_type
-
-        ;; Icon width/height will be needed too
-        tya
-        asl                     ; *= 2
-        tay
-        ldax    type_icons_table,y
-        stax    ptr
-        ldy     #IconResource::maprect + MGTK::Rect::x2
-        lda     (ptr),y
-        lsr                     ; /= 2
-        sta     icon_width_half
-        ldy     #IconResource::maprect + MGTK::Rect::y2
-        copy8   (ptr),y, icon_height
-
-        jsr     PopPointers     ; do not tail-call optimise!
-        rts
-.endproc ; _FindIconDetailsForIconType
 
 .endproc ; _CreateIconsForWindow
 
@@ -8415,9 +8325,7 @@ str_root_path:  PASCAL_STRING "/"
         ldx     #0              ; position in `buf`
 
         ;; Base
-        lda     win_path_ptr    ; check for nullptr (volume)
-        ora     win_path_ptr+1
-    IF NOT ZERO
+    IF u16 win_path_ptr <> #0   ; check for nullptr (volume)
         ldy     #0
         lda     (win_path_ptr),y
         sta     base_len
@@ -8871,8 +8779,6 @@ error:
         ;; Success, proceed with icon creation
 
         icon_ptr := $6
-        icon_defn_ptr := $8
-        offset := $A
 
         jsr     PushPointers
 
@@ -8900,18 +8806,13 @@ error:
 
         ;; ----------------------------------------
 
-        ;; Figure out icon
+        ;; Figure out and assign icon type
         unit_number := *+1
         lda     #SELF_MODIFIED_BYTE
         jsr     GetDeviceType   ; uses $800 as DIB buffer
         tya                     ; Y = `IconType`
         ldy     #IconEntry::type
         sta     (icon_ptr),y
-        asl                     ; * 2
-        tax
-        copy16  type_icons_table,x, icon_defn_ptr
-
-        ;; ----------------------------------------
 
         ;; Assign icon flags
         ldy     #IconEntry::flags
@@ -8921,7 +8822,7 @@ error:
         ldy     #IconEntry::win_state
         copy8   #0, (icon_ptr),y
 
-        ;; Invalid record
+        ;; Invalid record (since it's a volume)
         ldy     #IconEntry::record_num
         copy8   #$FF, (icon_ptr),y
 
@@ -8939,19 +8840,7 @@ error:
         inx
         iny
     WHILE Y <> #IconEntry::iconx + .sizeof(MGTK::Point)
-
-        ;; Center it horizontally
-        ldy     #IconResource::maprect + MGTK::Rect::x2
-        copy16  (icon_defn_ptr),y, offset
-        lsr16   offset          ; offset = (icon_width-1) / 2
-        ldy     #IconEntry::iconx
-        sub16   (icon_ptr),y, offset, (icon_ptr),y
-
-        ;; Adjust vertically
-        ldy     #IconResource::maprect + MGTK::Rect::y2
-        copy16  (icon_defn_ptr),y, offset ; offset = (icon_height-1)
-        ldy     #IconEntry::icony
-        sub16   (icon_ptr),y, offset, (icon_ptr),y
+        jsr     AdjustLargeIconPosition
 
         jsr     PopPointers
         RETURN  A=#0
@@ -9027,6 +8916,45 @@ remove:
         dec     cached_window_icon_count
         rts
 .endproc ; RemoveIconFromCachedWindow
+
+;;; ============================================================
+
+;;; Shifts the given icon up and to the left so that its former
+;;; `IconEntry::iconx` and `IconEntry::icony` coordinates are the
+;;; bottom-center of the icon bitmap.
+;;; Input: $06 = `IconEntry` ptr
+
+.proc AdjustLargeIconPosition
+        icon_ptr := $06
+        icon_res_ptr := $08
+        offset := $0A
+
+        jsr     PushPointers
+
+        ;; Get pointer to `IconResource`
+        ldy     #IconEntry::type
+        lda     (icon_ptr),y
+        asl                     ; * 2
+        tax
+        copy16  type_large_icons_table,x, icon_res_ptr
+
+        ;; Center it horizontally
+        ldy     #IconResource::maprect + MGTK::Rect::x2
+        copy16  (icon_res_ptr),y, offset
+        lsr16   offset          ; offset = (icon_width-1) / 2
+        ldy     #IconEntry::iconx
+        sub16   (icon_ptr),y, offset, (icon_ptr),y
+
+        ;; Adjust vertically
+        ldy     #IconResource::maprect + MGTK::Rect::y2
+        copy16  (icon_res_ptr),y, offset ; offset = (icon_height-1)
+        ldy     #IconEntry::icony
+        sub16   (icon_ptr),y, offset, (icon_ptr),y
+
+        jsr     PopPointers     ; do not tail-call optimize!
+        rts
+
+.endproc ; AdjustLargeIconPosition
 
 ;;; ============================================================
 ;;; Search the window->dir_icon mapping table.
@@ -9733,8 +9661,7 @@ loop:
         bpl     loop            ; always
     END_IF
 
-        lda     recursion_depth
-    IF NOT_ZERO
+    IF u8 recursion_depth <> #0
         jsr     _AscendDirectory
         dec     recursion_depth
         bpl     loop            ; always
@@ -10514,9 +10441,7 @@ retry2: MLI_CALL DESTROY, destroy_dst_params
         ;; --------------------------------------------------
 
 .if ::kCopyCaseBits
-        lda     case_bits
-        ora     case_bits+1
-    IF NOT_ZERO
+    IF u16 case_bits <> #0
         jsr     _WriteDstCaseBits
     END_IF
 .endif
@@ -10972,9 +10897,7 @@ next_block:
         dec     read_src_params::trans_count+1
 
         ;; Anything left to write?
-        lda     read_src_params::trans_count
-        ora     read_src_params::trans_count+1
-    WHILE NOT_ZERO
+    WHILE u16 read_src_params::trans_count <> #0
         RETURN  C=0
 
 do_write:
@@ -11673,8 +11596,7 @@ ShowErrorAlertDst := ShowErrorAlertImpl::dst
     REPEAT
         icon_index := *+1
         ldx     #SELF_MODIFIED_BYTE
-        cpx     selected_icon_count
-        beq     done
+        BREAK_IF X = selected_icon_count
 
         lda     selected_icon_list,x
         cmp     trash_icon_num
@@ -11700,9 +11622,7 @@ retry:  jsr     GetSrcFileInfo
       END_IF
 
         ;; Special cases for volumes
-        lda     selected_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-      IF ZERO
+      IF u8 selected_window_id = #::kDesktopWindowId
         ;; Volume - determine write-protect state
         CLEAR_BIT7_FLAG write_protected_flag
         ldx     icon_index
@@ -11781,9 +11701,7 @@ write_protected_flag:
         CALL    DrawDialogLabel, Y=#4 | DDL_LRIGHT, AX=#aux::str_info_create
         CALL    DrawDialogLabel, Y=#5 | DDL_LRIGHT, AX=#aux::str_info_mod
 
-        lda     selected_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-    IF ZERO
+    IF u8 selected_window_id = #::kDesktopWindowId
         CALL    DrawDialogLabel, Y=#3 | DDL_LRIGHT, AX=#aux::str_info_vol_size
         CALL    DrawDialogLabel, Y=#6 | DDL_LRIGHT, AX=#aux::str_info_protected
     ELSE
@@ -11800,9 +11718,7 @@ write_protected_flag:
         ;; --------------------------------------------------
         ;; Type
 
-        lda     selected_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-    IF ZERO
+    IF u8 selected_window_id = #::kDesktopWindowId
         ;; Volume
         CALL    DrawDialogLabel, Y=#2 | DDL_VALUE, AX=#aux::str_info_type_volume
     ELSE
@@ -11856,9 +11772,7 @@ write_protected_flag:
         ;; --------------------------------------------------
         ;; Locked/Protected
 
-        lda     selected_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-    IF ZERO
+    IF u8 selected_window_id = #::kDesktopWindowId
         ;; Volume - regular label
         ldax    #aux::str_info_no
       IF bit write_protected_flag : NS
@@ -11888,9 +11802,7 @@ write_protected_flag:
 ;;; Recursively count child files / sizes
 
 .proc _GetDirSize
-        lda     selected_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-    IF NOT_ZERO
+    IF u8 selected_window_id <> #::kDesktopWindowId
         copy16  #1, file_count
         copy16  src_file_info_params::blocks_used, num_blocks
     ELSE
@@ -11931,9 +11843,7 @@ operation_traversal_callbacks_for_getinfo:
 
         CALL    IsPlural, AX=file_count ; sets C
 
-        lda     selected_window_id
-        ASSERT_EQUALS ::kDesktopWindowId, 0
-    IF ZERO
+    IF u8 selected_window_id = #::kDesktopWindowId
         ;; arg3 = vol size
         push16  vol_total_blocks
       IF CS                     ; C from `IsPlural` above
@@ -11958,11 +11868,11 @@ num_blocks:
 .endproc ; _GetDirSize
 
 ;;; ------------------------------------------------------------
-;;; Input loop and (hooked) event handlers
+;;; Event loop and (hooked) event handlers
 
 .proc _DialogRun
     DO
-        jsr     PromptInputLoop
+        jsr     PromptEventLoop
     WHILE NS
 
         pha
@@ -12201,16 +12111,21 @@ retry:
         bit     LCBANK1
         bit     LCBANK1
 
-        ;; Determine new icon type
+        ;; ----------------------------------------
+        ;; Determine new icon type and update relevant flags
+
         CALL    DetermineIconType, AX=#new_name_buf ; uses passed name and `src_file_info_params`
         sta     new_icon_type
+
         tax
         ldy     #IconEntry::flags ; might change, e.g. app <-> system
-        copy8   icontype_iconentryflags_table,x, (icon_ptr),y
+        lda     (icon_ptr),y
+        and     #AS_BYTE{~(kIconEntryFlagsDropTarget|kIconEntryFlagsNotDropSource|kIconEntryFlagsDirectory)}
+        ora     icontype_iconentryflags_table,x
+        sta     (icon_ptr),y
 
-        jsr     GetSelectionViewBy ; preserves Y
-        ASSERT_EQUALS DeskTopSettings::kViewByIcon, 0
-    IF ZERO
+        ;; ----------------------------------------
+        ;; Adjust location
 
         tmpc := $50
         delta := $54
@@ -12235,20 +12150,6 @@ retry:
         add16   (icon_ptr),y, delta, (icon_ptr),y
         iny
       WHILE inx : inx : X <> #4
-    ELSE
-        ;; List View / Small Icon View
-        ;; Match the flags that would be set when icon was created
-        ;; TODO: Dedupe this logic
-        php                     ; N=1 for list view
-        ldy     #IconEntry::flags
-        lda     (icon_ptr),y
-        ora     #kIconEntryFlagsSmall
-        plp                     ; N = 1 for list view
-      IF NS
-        ora     #kIconEntryFlagsFixed
-      END_IF
-        sta     (icon_ptr),y
-    END_IF
 
 end_filerecord_and_icon_update:
 
@@ -12314,7 +12215,7 @@ DoRename        := DoRenameImpl::start
 
 .proc _DialogRun
     REPEAT
-        jsr     _InputLoop
+        jsr     _EventLoop
         REDO_IF NS              ; continue?
         bne     _DialogClose    ; canceled!
 
@@ -12349,7 +12250,7 @@ DoRename        := DoRenameImpl::start
 
 ;;; Outputs: N=0/Z=1 if ok, N=0/Z=0 if canceled; N=1 means call again
 
-.proc _InputLoop
+.proc _EventLoop
         LETK_CALL LETK::Idle, rename_le_params
 
         jsr     SystemTask
@@ -12362,20 +12263,20 @@ DoRename        := DoRenameImpl::start
         beq     _KeyHandler
 
         cmp     #kEventKindMouseMoved
-        bne     _InputLoop
+        bne     _EventLoop
 
         ;; Check if mouse is over window, change cursor appropriately.
         MGTK_CALL MGTK::FindWindow, findwindow_params
     IF u8 findwindow_params::which_area = #MGTK::Area::content
       IF u8 findwindow_params::window_id = #winfo_rename_dialog::kWindowId
         jsr     SetCursorIBeam  ; over rename line edit
-        jmp     _InputLoop
+        jmp     _EventLoop
       END_IF
     END_IF
 
         jsr     SetCursorPointer ; not over rename line edit
-        jmp     _InputLoop
-.endproc ; _InputLoop
+        jmp     _EventLoop
+.endproc ; _EventLoop
 
 ;;; Click handler for rename dialog
 
@@ -13248,7 +13149,7 @@ found_slash:
 ;;; Outputs: N=0/Z=1 if ok, N=0/Z=0 if canceled; N=1 means call again
 
         PROC_USED_IN_FORMAT_ERASE_OVERLAY
-.proc PromptInputLoop
+.proc PromptEventLoop
     IF bit has_input_field_flag : NS
         LETK_CALL LETK::Idle, prompt_le_params
     END_IF
@@ -13261,9 +13162,9 @@ found_slash:
 
         ;; Does the dialog have an input field?
         bit     has_input_field_flag
-        bpl     PromptInputLoop
+        bpl     PromptEventLoop
 
-        IF A <> #kEventKindMouseMoved GOTO PromptInputLoop
+        IF A <> #kEventKindMouseMoved GOTO PromptEventLoop
 
         ;; Check if mouse is over input field, change cursor appropriately.
         copy8   winfo_prompt_dialog, screentowindow_params::window_id
@@ -13273,11 +13174,11 @@ found_slash:
         ASSERT_EQUALS MGTK::inrect_outside, 0
     IF NOT ZERO
         jsr     SetCursorIBeam  ; over prompt line edit
-        jmp     PromptInputLoop
+        jmp     PromptEventLoop
     END_IF
 
         jsr     SetCursorPointer ; not over prompt line edit
-        jmp     PromptInputLoop
+        jmp     PromptEventLoop
 
 ;;; Click handler for prompt dialog
 
@@ -13397,7 +13298,7 @@ KeyHookRelay:
 
 .endproc ; _KeyHandler
 
-.endproc ; PromptInputLoop
+.endproc ; PromptEventLoop
 
         PROC_USED_IN_FORMAT_ERASE_OVERLAY
 
@@ -13795,8 +13696,7 @@ next_entry:
         add16_8 entry_ptr, #.sizeof(FileEntry)
 
         ;; Header?
-        lda     saw_header_flag
-    IF ZERO
+    IF u8 saw_header_flag = #0
         inc     saw_header_flag
         bne     next_entry      ; always
     END_IF
@@ -13808,9 +13708,7 @@ next_entry:
         tax                     ; X = `storage_type_name_length`
 
         ;; Is this the first block? Get block num from entry's pointer.
-        lda     current_block
-        ora     current_block+1
-    IF ZERO
+    IF u16 current_block = #0
         ldy     #FileEntry::header_pointer
         copy16  (entry_ptr),y, current_block
     END_IF
@@ -14324,10 +14222,8 @@ ret:    rts
 
         PROC_USED_IN_OVERLAY
 .proc ToggleMenuHilite
-        lda     menu_click_params::menu_id
-    IF NOT_ZERO
-        MGTK_CALL MGTK::HiliteMenu, menu_click_params
-    END_IF
+        IF u8 menu_click_params::menu_id <> #0 THEN \
+          MGTK_CALL MGTK::HiliteMenu, menu_click_params
         rts
 .endproc ; ToggleMenuHilite
 
@@ -14845,40 +14741,8 @@ icontype_iconentryflags_table := * - IconType::VOL_COUNT
         .byte   0               ; system
         .byte   kIconEntryFlagsDropTarget ; application
         ;; Small Icon types skipped via math below
-        ASSERT_TABLE_SIZE icontype_iconentryflags_table, IconType::COUNT - IconType::SMALL_COUNT
+        ASSERT_TABLE_SIZE icontype_iconentryflags_table, IconType::COUNT
 
-icontype_to_smicon_table := * - IconType::VOL_COUNT
-        ;; Volume types skipped via above math
-        .byte   IconType::small_generic ; generic
-        .byte   IconType::small_generic ; text
-        .byte   IconType::small_generic ; binary
-        .byte   IconType::small_generic ; graphics
-        .byte   IconType::small_generic ; animation/video
-        .byte   IconType::small_generic ; music
-        .byte   IconType::small_generic ; tracker
-        .byte   IconType::small_generic ; audio
-        .byte   IconType::small_generic ; speech
-        .byte   IconType::small_generic ; font
-        .byte   IconType::small_generic ; relocatable
-        .byte   IconType::small_generic ; command
-        .byte   IconType::small_folder  ; folder
-        .byte   IconType::small_folder  ; system_folder
-        .byte   IconType::small_generic ; iigs
-        .byte   IconType::small_generic ; appleworks_db
-        .byte   IconType::small_generic ; appleworks_wp
-        .byte   IconType::small_generic ; appleworks_sp
-        .byte   IconType::small_generic ; archive
-        .byte   IconType::small_generic ; encoded
-        .byte   IconType::small_generic ; link
-        .byte   IconType::small_generic ; chip8
-        .byte   IconType::small_generic ; desk_accessory
-        .byte   IconType::small_generic ; basic
-        .byte   IconType::small_generic ; intbasic
-        .byte   IconType::small_generic ; variables
-        .byte   IconType::small_app     ; system
-        .byte   IconType::small_app     ; application
-        ;; Small Icon types skipped via math below
-        ASSERT_TABLE_SIZE icontype_to_smicon_table, IconType::COUNT - IconType::SMALL_COUNT
 
 ;;; ============================================================
 

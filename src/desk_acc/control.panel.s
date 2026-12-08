@@ -495,10 +495,10 @@ caret_blink_caret_bitmap:
         MGTK_CALL MGTK::OpenWindow, winfo
         jsr     DrawWindow
         MGTK_CALL MGTK::FlushEvents
-        FALL_THROUGH_TO InputLoop
+        FALL_THROUGH_TO EventLoop
 .endproc ; Init
 
-.proc InputLoop
+.proc EventLoop
     REPEAT
         jsr     DoCaretBlink
         JSR_TO_MAIN JUMP_TABLE_SYSTEM_TASK
@@ -512,10 +512,10 @@ caret_blink_caret_bitmap:
         jsr     HandleKey
       END_IF
     FOREVER
-.endproc ; InputLoop
+.endproc ; EventLoop
 
 .proc Exit
-        ;; Don't return to `InputLoop`
+        ;; Don't return to `EventLoop`
         pla
         pla
         MGTK_CALL MGTK::CloseWindow, winfo
@@ -1590,9 +1590,8 @@ caret_blink_speed: .word   0
 
 .proc DoCaretBlink
         dec16   caret_blink_counter
-        lda     caret_blink_counter
-        ora     caret_blink_counter+1
-        bne     done
+        IF u16 caret_blink_counter <> #0 \
+          GOTO done
 
         jsr     ResetCaretBlinkCounter
 

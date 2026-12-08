@@ -204,10 +204,10 @@ pupil_rect:
         MGTK_CALL MGTK::OpenWindow, winfo
         jsr     DrawWindow
         MGTK_CALL MGTK::FlushEvents
-        FALL_THROUGH_TO InputLoop
+        FALL_THROUGH_TO EventLoop
 .endproc ; Init
 
-.proc InputLoop
+.proc EventLoop
     REPEAT
         JSR_TO_MAIN JUMP_TABLE_SYSTEM_TASK
 
@@ -222,10 +222,10 @@ pupil_rect:
       END_IF
 
     FOREVER
-.endproc ; InputLoop
+.endproc ; EventLoop
 
 .proc Exit
-        ;; Don't return to `InputLoop`
+        ;; Don't return to `EventLoop`
         pla
         pla
         MGTK_CALL MGTK::CloseWindow, winfo
@@ -405,8 +405,7 @@ kMoveThresholdY = 5
         CLEAR_BIT7_FLAG skip_erase_flag
 
         ;; Defer until we have mouse coords
-        lda     has_last_coords
-        RTS_IF ZERO
+        RTS_IF u8 has_last_coords = #0
 
         MGTK_CALL MGTK::SetPort, grafport
 

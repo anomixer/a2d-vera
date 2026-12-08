@@ -70,8 +70,7 @@ Exec:
         ;; --------------------------------------------------
         ;; Prompt for device
 
-        lda     unit_num
-    IF ZERO
+    IF u8 unit_num = #0
         MGTK_CALL MGTK::MoveTo, vol_picker_select_pos
       IF bit erase_flag : NS
         MGTK_CALL MGTK::DrawStringForward, aux::str_select_erase
@@ -91,7 +90,7 @@ Exec:
         jsr     main::UpdateOKButton
 
       DO
-        jsr     main::PromptInputLoop
+        jsr     main::PromptEventLoop
       WHILE NS                  ; not done
         jne     cancel          ; cancel
 
@@ -134,7 +133,7 @@ Exec:
         jsr     main::UpdateOKButton
 
 loop2:
-        jsr     main::PromptInputLoop
+        jsr     main::PromptEventLoop
         bmi     loop2           ; not done
         bne     cancel          ; cancel
 

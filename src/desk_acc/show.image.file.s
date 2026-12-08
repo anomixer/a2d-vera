@@ -158,13 +158,13 @@ event_params:   .tag MGTK::Event
         JUMP_TABLE_MGTK_CALL MGTK::FlushEvents
         JUMP_TABLE_MGTK_CALL MGTK::ObscureCursor
 
-        FALL_THROUGH_TO InputLoop
+        FALL_THROUGH_TO EventLoop
 .endproc ; Init
 
 ;;; ============================================================
-;;; Main Input Loop
+;;; Main Event Loop
 
-.proc InputLoop
+.proc EventLoop
         JUMP_TABLE_MGTK_CALL MGTK::GetEvent, aux::event_params
         jsr     CopyEventAuxToMain
 
@@ -173,15 +173,13 @@ event_params:   .tag MGTK::Event
         IF A = #MGTK::EventKind::key_down GOTO on_key ; any key?
 
         bit     slideshow_flag
-        bpl     InputLoop
+        bpl     EventLoop
 
         ;; --------------------------------------------------
         ;; Slideshow mode
 
-        dec16   slideshow_counter
-        lda     slideshow_counter
-        ora     slideshow_counter+1
-        bne     InputLoop
+        IF u16 --slideshow_counter <> #0 \
+          GOTO EventLoop
         jsr     InitSlideshowCounter
         jmp     NextFile
 
@@ -200,7 +198,7 @@ on_key:
         IF A = #kShortcutCloseWindow GOTO Exit
         IF A = #CHAR_LEFT JUMP FirstFile
         IF A = #CHAR_RIGHT JUMP LastFile
-        bne     InputLoop       ; always
+        bne     EventLoop       ; always
     END_IF
 
         IF A = #CHAR_ESCAPE GOTO Exit
@@ -210,7 +208,7 @@ on_key:
 
     IF A = #'S'
         tya               ; Y = previous `slideshow_flag` state
-        bmi     InputLoop        ; Ignore (so toggle) if slideshow mode was on
+        bmi     EventLoop        ; Ignore (so toggle) if slideshow mode was on
         bpl     SetSlideshowMode ; always
     END_IF
 
@@ -218,15 +216,15 @@ on_key:
         jsr     ToggleMode
     END_IF
 
-        jmp     InputLoop
-.endproc ; InputLoop
+        jmp     EventLoop
+.endproc ; EventLoop
 
 ;;; ============================================================
 
 .proc SetSlideshowMode
         SET_BIT7_FLAG slideshow_flag
         jsr     InitSlideshowCounter
-        jmp     InputLoop
+        jmp     EventLoop
 .endproc ; SetSlideshowMode
 
 .proc InitSlideshowCounter
@@ -269,9 +267,7 @@ restore_buffer_overlay_flag:
 ;;; ============================================================
 
 .proc MaybeCallExitHook
-        lda     hook
-        ora     hook+1
-    IF NOT_ZERO
+    IF u16 hook <> #0
         hook := *+1
         jsr     $0000           ; self-modified; 0 = no hook
         copy16  #0, hook
@@ -1678,8 +1674,7 @@ fail:   jmp     Init
     WHILE dey : POS
 
         ;; First seen? might need it
-        lda     first_filename
-    IF ZERO
+    IF u8 first_filename = #0
         COPY_STRING last_filename, first_filename
     END_IF
 
@@ -1704,8 +1699,7 @@ not_cur:
     END_IF
 
         ;; Yes... have we seen one after it? If not, save it as next
-        lda     next_filename
-    IF ZERO
+    IF u8 next_filename = #0
         COPY_STRING last_filename, next_filename
     END_IF
 
