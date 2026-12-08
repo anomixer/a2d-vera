@@ -207,10 +207,10 @@ port:           .addr   grafport_win
         MGTK_CALL MGTK::ShowCursor
 
         MGTK_CALL MGTK::FlushEvents
-        FALL_THROUGH_TO InputLoop
+        FALL_THROUGH_TO EventLoop
 .endproc ; Init
 
-.proc InputLoop
+.proc EventLoop
     REPEAT
         JSR_TO_MAIN JUMP_TABLE_SYSTEM_TASK
         jsr     GetNextEvent
@@ -222,10 +222,10 @@ port:           .addr   grafport_win
       END_IF
 
     FOREVER
-.endproc ; InputLoop
+.endproc ; EventLoop
 
 .proc Exit
-        ;; Don't return to `InputLoop`
+        ;; Don't return to `EventLoop`
         pla
         pla
 
@@ -526,10 +526,10 @@ remainder:      .word   0                 ; (out)
         MGTK_CALL MGTK::ShowCursor
 
         MGTK_CALL MGTK::FlushEvents
-        FALL_THROUGH_TO InputLoop
+        FALL_THROUGH_TO EventLoop
 .endproc ; Init
 
-.proc InputLoop
+.proc EventLoop
     REPEAT
         JSR_TO_MAIN JUMP_TABLE_SYSTEM_TASK
         jsr     GetNextEvent
@@ -541,7 +541,7 @@ remainder:      .word   0                 ; (out)
       END_IF
 
     FOREVER
-.endproc ; InputLoop
+.endproc ; EventLoop
 
 .proc ExitOK
         lda     #0
@@ -551,7 +551,7 @@ remainder:      .word   0                 ; (out)
 .proc Exit
         tax                     ; A = error code (0 = success)
 
-        ;; Don't return to `InputLoop`
+        ;; Don't return to `EventLoop`
         pla
         pla
 
@@ -883,8 +883,7 @@ str_from_int:   PASCAL_STRING "000000" ; filled in by IntToString
         JSR_TO_AUX aux::DevicePicker::Init
         jsr     FetchControlBlock
 
-        lda     control_block+ControlBlock::unit_num
-        RTS_IF ZERO
+        RTS_IF u8 control_block+ControlBlock::unit_num= #0
 
         JUMP_TABLE_MGTK_CALL MGTK::SetCursor, MGTK::SystemCursor::watch
         jsr     LoadCatalogEntries

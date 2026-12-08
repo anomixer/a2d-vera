@@ -564,15 +564,22 @@
 
 ;;; Validates that the passed token is not a numeric literal or
 ;;; constant identifier, indicating that a # was likely missed.
-.macro F2_CHECK_NONIMM token, message
+.macro F2_CHECK_NONIMM tokens, message
+        .define token .left(1, {tokens})
         .if .match({token}, 1234)
           F2_ERR .concat("Numeric literal ", message, .sprintf("; did you mean '#%d'?", token))
-        .endif
-        .if .match({token}, kDummyConstant)
+        .elseif .match({token}, kDummyConstant)
           .if .strat(.string(token), 0) = 'k' && .strat(.string(token), 1) >= 'A' && .strat(.string(token), 1) <= 'Z'
              F2_ERR .concat("Constant ", message, .sprintf("; did you mean '#%s'?", .string(token)))
           .endif
+        .elseif .match({token}, ::)
+          .undefine token
+          .define token .mid(1, 1, {tokens})
+          .if .strat(.string(token), 0) = 'k' && .strat(.string(token), 1) >= 'A' && .strat(.string(token), 1) <= 'Z'
+             F2_ERR .concat("Constant ", message, .sprintf("; did you mean '#::%s'?", .string(token)))
+          .endif
         .endif
+        .undef token
 .endmacro
 
 ;;; Watch for ++ or -- in `f2_token_list` as these are silently valid expressions in ca65
@@ -685,12 +692,28 @@
           F2_CODEGEN_INCDEC f2_type, f2_prefix_op, f2_lhs
         .endif
 
+        ;; If possible, convert RHS to #0 since we special case that.
+        .if _is_immediate {f2_rhs}
+          .if .const(_immediate_value {f2_rhs}) && (_immediate_value {f2_rhs}) = 0
+            .undef f2_rhs
+            .define f2_rhs #0
+          .endif
+        .endif
+
         .if .xmatch({f2_type}, u16)
           .if (_is_indirect_indexed {f2_lhs}) || (_is_indirect_indexed {f2_rhs})
             F2_ERR "indirect indexed not supported with u16"
           .endif
 
-          .if .xmatch({f2_op}, =)
+          .if .xmatch({f2_op}, =) && .xmatch({f2_rhs}, #0)
+            _op_lo  lda, {f2_lhs}
+            _op_hi  ora, {f2_lhs}
+            F2_CODEGEN_BRANCH_WITH_FLAGS BEQ, BNE
+          .elseif .xmatch({f2_op}, <>) && .xmatch({f2_rhs}, #0)
+            _op_lo  lda, {f2_lhs}
+            _op_hi  ora, {f2_lhs}
+            F2_CODEGEN_BRANCH_WITH_FLAGS BNE, BEQ
+          .elseif .xmatch({f2_op}, =)
             F2_EMIT ecmp16 f2_lhs, f2_rhs
             F2_CODEGEN_BRANCH_WITH_FLAGS BEQ, BNE
           .elseif .xmatch({f2_op}, <>)
@@ -716,7 +739,15 @@
             F2_ERR "indirect indexed not supported with s16"
           .endif
 
-          .if .xmatch({f2_op}, =)
+          .if .xmatch({f2_op}, =) && .xmatch({f2_rhs}, #0)
+            _op_lo  lda, {f2_lhs}
+            _op_hi  ora, {f2_lhs}
+            F2_CODEGEN_BRANCH_WITH_FLAGS BEQ, BNE
+          .elseif .xmatch({f2_op}, <>) && .xmatch({f2_rhs}, #0)
+            _op_lo  lda, {f2_lhs}
+            _op_hi  ora, {f2_lhs}
+            F2_CODEGEN_BRANCH_WITH_FLAGS BNE, BEQ
+          .elseif .xmatch({f2_op}, =)
             F2_EMIT ecmp16 f2_lhs, f2_rhs
             F2_CODEGEN_BRANCH_WITH_FLAGS BEQ, BNE
           .elseif .xmatch({f2_op}, <>)
@@ -738,14 +769,6 @@
             F2_ERR_UNREACHED
           .endif
         .elseif .xmatch({f2_type}, u8)
-          ;; If possible, convert RHS to #0 since we special case that.
-          .if _is_immediate {f2_rhs}
-            .if .const(_immediate_value {f2_rhs}) && (_immediate_value {f2_rhs}) = 0
-              .undef f2_rhs
-              .define f2_rhs #0
-            .endif
-          .endif
-
           .if .xmatch({f2_op}, =) && .xmatch({f2_rhs}, #0)
             F2_EMIT lda f2_lhs
             F2_CODEGEN_BRANCH_WITH_FLAGS BEQ, BNE
@@ -1959,9 +1982,7 @@
             F2_ERR_EXPECTED .sprintf("argument(s) after operator '%s'", f2_assign_op_str)
           .endif
           F2_PARSE_TO_MATH_OP     ; .defines `f2_lhs`
-          .define f2_tok .left(1, {f2_lhs})
-          F2_CHECK_NONIMM {f2_tok}, .sprintf("after '%s'", f2_assign_op_str)
-          .undef f2_tok
+          F2_CHECK_NONIMM {f2_lhs}, .sprintf("after '%s'", f2_assign_op_str)
           .if .xmatch({.left(1, {f2_lhs})}, {(}) && .xmatch({.right(1, {f2_lhs})}, {)})
             ;; strip parentheses from LHS expression
             .define f2_tmp f2_lhs
@@ -2119,9 +2140,7 @@
               .define f2_rhs .mid(1, .tcount({f2_tmp}) - 2, {f2_tmp})
               .undef f2_tmp
             .endif
-            .define f2_tok .left(1, {f2_rhs})
-            F2_CHECK_NONIMM {f2_tok}, .sprintf("in '%s' expression", f2_binop_str)
-            .undef f2_tok
+            F2_CHECK_NONIMM {f2_rhs}, .sprintf("in '%s' expression", f2_binop_str)
 
             ;; Code generation
             .if .xmatch({f2_type}, u8)

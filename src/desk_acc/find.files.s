@@ -199,10 +199,10 @@ num_entries := listbox_rec::num_items
         LBTK_CALL LBTK::Init, lb_params
 
         MGTK_CALL MGTK::FlushEvents
-        FALL_THROUGH_TO InputLoop
+        FALL_THROUGH_TO EventLoop
 .endproc ; Init
 
-.proc InputLoop
+.proc EventLoop
     REPEAT
         LETK_CALL LETK::Idle, le_params
         JSR_TO_MAIN JUMP_TABLE_SYSTEM_TASK
@@ -217,10 +217,10 @@ num_entries := listbox_rec::num_items
       END_IF
 
     FOREVER
-.endproc ; InputLoop
+.endproc ; EventLoop
 
 .proc Exit
-        ;; Don't return to `InputLoop`
+        ;; Don't return to `EventLoop`
         pla
         pla
 
@@ -811,8 +811,7 @@ num_entries:
         copy8   searchPath,y, nameBuffer,y
     WHILE dey : POS
 
-        lda     #0              ; reset recursion/results state
-        sta     Depth
+        copy8   #0, Depth       ; reset recursion/results state
 
         jsr     Relay           ; for stack restore
         ldy     num_entries

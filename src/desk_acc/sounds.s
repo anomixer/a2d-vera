@@ -246,10 +246,10 @@ grafport_win:       .tag    MGTK::GrafPort
 
         MGTK_CALL MGTK::ShowCursor
         MGTK_CALL MGTK::FlushEvents
-        FALL_THROUGH_TO InputLoop
+        FALL_THROUGH_TO EventLoop
 .endproc ; Init
 
-.proc InputLoop
+.proc EventLoop
     REPEAT
         JSR_TO_MAIN JUMP_TABLE_SYSTEM_TASK
 
@@ -261,10 +261,10 @@ grafport_win:       .tag    MGTK::GrafPort
         jsr     HandleKey
       END_IF
     FOREVER
-.endproc ; InputLoop
+.endproc ; EventLoop
 
 .proc Exit
-        ;; Don't return to `InputLoop`
+        ;; Don't return to `EventLoop`
         pla
         pla
         MGTK_CALL MGTK::CloseWindow, winfo_listbox
@@ -615,8 +615,7 @@ SPKR     :=   $C030      ; Apple II speaker toggle
         kHPeriod  = 83
         kVPeriods = 2
 
-        lda     #kVPeriods
-        sta     vperiods
+        copy8   #kVPeriods, vperiods
 
 ;;; * Initialize
 

@@ -502,13 +502,13 @@ scrambled_flag:                 ; bit7
 
         jsr     DrawAll
         jsr     FindHole
-        FALL_THROUGH_TO InputLoop
+        FALL_THROUGH_TO EventLoop
 .endproc ; CreateWindow
 
 ;;; ============================================================
-;;; Input loop and processing
+;;; Event loop and processing
 
-.proc InputLoop
+.proc EventLoop
     REPEAT
         JSR_TO_MAIN JUMP_TABLE_SYSTEM_TASK
         MGTK_CALL MGTK::GetEvent, event_params
@@ -525,7 +525,7 @@ scrambled_flag:                 ; bit7
       END_IF
     FOREVER
 
-.endproc ; InputLoop
+.endproc ; EventLoop
 
         ;; click - where?
 .proc OnClick
@@ -534,6 +534,7 @@ scrambled_flag:                 ; bit7
         IF u8 findwindow_params::window_id <> #kDAWindowId GOTO bail
 
         lda     findwindow_params::which_area
+        ASSERT_EQUALS MGTK::Area::desktop, 0
     IF ZERO
 bail:   rts
     END_IF
