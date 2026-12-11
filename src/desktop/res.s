@@ -206,16 +206,11 @@ nextwinfo:      .addr   0
         DEFINE_BUTTON ok_button, kPromptWindowId, res_string_button_ok, kGlyphReturn, kPromptButtonRight - kButtonWidth, kPromptButtonTop
         DEFINE_BUTTON cancel_button, kPromptWindowId, res_string_button_cancel, res_string_button_cancel_shortcut, kPromptButtonLeft, kPromptButtonTop
 
-        DEFINE_BUTTON locked_button, kPromptWindowId, res_string_get_info_checkbox_locked, res_string_get_info_shortcut_locked, kDialogValueLeft, aux::kDialogLabelRow5+2, (kPromptDialogWidth - kDialogValueLeft) - kDialogValueLeft
-
+        DEFINE_BUTTON locked_button, kPromptWindowId, res_string_get_info_checkbox_locked, res_string_get_info_shortcut_locked, kDialogValueLeft, aux::kDialogLabelBaseY + aux::kDialogLabelHeight * 5 + 2, (kPromptDialogWidth - kDialogValueLeft) - kDialogValueLeft
 
 ;;; $00 = ok/cancel
 ;;; $80 = ok (only)
 prompt_button_flags:
-        .byte   0
-has_input_field_flag:
-        .byte   0
-has_device_picker_flag:      ; bit7 set when prompt is showing device picker
         .byte   0
 
 ;;; ============================================================
@@ -890,8 +885,6 @@ win_view_by_table:
         kColLock = 186
         kColType = 200
         kColDate = 231
-
-        DEFINE_RECT list_view_shield_rect, kColSize - 50, SELF_MODIFIED, kListViewWidth, SELF_MODIFIED
 
 ;;; Scratch buffer visible to MGTK, primarily used for list view columns.
 kTextBuffer2Len = 49
