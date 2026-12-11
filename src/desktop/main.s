@@ -1288,9 +1288,8 @@ clicked_window_id := _ActivateClickedWindow::window_id
 
 ;;; Assumes `window_grafport` is selected/initialized
 .proc EraseWindowBackground
-        MGTK_CALL MGTK::ShieldCursor, window_grafport+MGTK::GrafPort::maprect
         MGTK_CALL MGTK::PaintRect, window_grafport+MGTK::GrafPort::maprect
-        TAIL_CALL UnshieldCursor
+        rts
 .endproc ; EraseWindowBackground
 
 ;;; ============================================================
@@ -1704,6 +1703,7 @@ rest:
         CALL    DetermineIconType, AX=#src_path_buf ; uses passed name and `src_file_info_params`
 
         ;; Handler based on type
+        ASSERT_EQUALS .sizeof(InvokeTable), 4
         asl                     ; *= 4
         asl
         tax
@@ -1725,6 +1725,8 @@ fallback:
         SET_BIT7_FLAG INVOKER_BITSY_COMPAT
         bmi     launch          ; always
     END_IF
+
+show_alert:
         TAIL_CALL ShowAlertParams, Y=#AlertButtonOptions::OK, AX=#aux::str_alert_cannot_open
 
         ;; --------------------------------------------------
@@ -1735,7 +1737,8 @@ interpreter:
 
         ;; Is the interpreter where we expect it?
         jsr     GetFileInfo
-        RTS_IF  CS              ; nope, just ignore
+        IF CS \
+          GOTO show_alert
 
         ;; Construct absolute path
         CALL    _MakeRelPathAbsoluteIntoInvokerInterpreter, AX=ptr1
@@ -3374,11 +3377,9 @@ selection_list_copy:
         MLIEntry := MLI
 
         quit_code_io := $800
-        quit_code_addr := $1000
-        quit_code_size := $400
 
         DEFINE_OPEN_PARAMS open_params, str_quit_code, quit_code_io
-        DEFINE_READWRITE_PARAMS read_params, quit_code_addr, quit_code_size
+        DEFINE_READWRITE_PARAMS read_params, RESTORE_QUIT_PROC, kRestoreQuitSize
         DEFINE_CLOSE_PARAMS close_params
         DEFINE_QUIT_PARAMS quit_params
 
@@ -3403,7 +3404,7 @@ start:
         sta     close_params::ref_num
         MLI_CALL READ, read_params
         MLI_CALL CLOSE, close_params
-        jmp     quit_code_addr
+        jmp     RESTORE_QUIT_PROC
 
 fail:   MLI_CALL QUIT, quit_params
         brk
@@ -6381,7 +6382,7 @@ err:    RETURN  C=1
     END_IF
 
         ;; --------------------------------------------------
-done:
+
         rts
 
 file_record_ptr:
@@ -6411,7 +6412,6 @@ file_record_ptr:
 
         ;; Below bottom?
     IF s16 pos_col::ycoord < viewport+MGTK::Rect::y2
-        copy16  pos_col::ycoord, list_view_shield_rect::y1
         add16   pos_col::ycoord, #kListViewRowHeight, pos_col::ycoord
 
         ;; Above top?
@@ -6421,9 +6421,6 @@ file_record_ptr:
 
         ;; Draw it!
 in_range:
-        copy16  pos_col::ycoord, list_view_shield_rect::y2
-        MGTK_CALL MGTK::ShieldCursor, list_view_shield_rect
-
         CALL    set_pos, AX=#kColLock
         jsr     _PrepareColLock
         IF u8 text_buffer2 <> #0 THEN \
@@ -6440,7 +6437,6 @@ in_range:
         CALL    set_pos, AX=#kColDate
         jsr     ComposeDateString
         MGTK_CALL MGTK::DrawString, text_buffer2
-        TAIL_CALL UnshieldCursor
 
 set_pos:
         stax    pos_col::xcoord
@@ -9154,10 +9150,6 @@ table:
         copy8   rect_table,x, tmp_rect,y
     WHILE dex : dey : POS
 
-        MGTK_CALL MGTK::ShieldCursor, tmp_rect
-        jsr     FrameTmpRect
-        TAIL_CALL UnshieldCursor
-
         FALL_THROUGH_TO FrameTmpRect
 .endproc ; _FrameTableRect
 
@@ -10025,16 +10017,14 @@ operation_traversal_callbacks_for_copy:
         jmp     OpenProgressDialog
 
 .proc _CopyDialogEnumerationCallback
-        jsr     SetPortForProgressDialogAndShieldCursor
+        jsr     SetPortForProgressDialog
 
     IF bit move_flags : NC
         CALL    DrawProgressDialogLabel, Y=#0, AX=#aux::str_copy_copying
     ELSE
         CALL    DrawProgressDialogLabel, Y=#0, AX=#aux::str_move_moving
     END_IF
-        jsr     DrawFileCountWithSuffix
-
-        TAIL_CALL UnshieldCursor
+        TAIL_CALL DrawFileCountWithSuffix
 .endproc ; _CopyDialogEnumerationCallback
 
 ;;; Lifecycle callbacks for copy operation (`operation_lifecycle_callbacks`)
@@ -10338,7 +10328,7 @@ retry:  MLI_CALL DESTROY, destroy_src_params
 
 .proc CopyUpdateProgress
         jsr     DecrementFileCount
-        jsr     SetPortForProgressDialogAndShieldCursor
+        jsr     SetPortForProgressDialog
 
         CALL    DrawProgressDialogLabel, Y=#1, AX=#aux::str_copy_from
         CALL    DrawTargetFilePath, AX=#src_path_buf
@@ -10346,9 +10336,7 @@ retry:  MLI_CALL DESTROY, destroy_src_params
         CALL    DrawProgressDialogLabel, Y=#2, AX=#aux::str_copy_to
         CALL    DrawDestFilePath, AX=#dst_path_buf
 
-        jsr     DrawProgressDialogFilesRemaining
-
-        TAIL_CALL UnshieldCursor
+        TAIL_CALL DrawProgressDialogFilesRemaining
 .endproc ; CopyUpdateProgress
 
 ;;; ============================================================
@@ -10941,12 +10929,10 @@ operation_traversal_callbacks_for_delete:
         jmp     OpenProgressDialog
 
 .proc _DeleteDialogEnumerationCallback
-        jsr     SetPortForProgressDialogAndShieldCursor
+        jsr     SetPortForProgressDialog
 
         CALL    DrawProgressDialogLabel, Y=#0, AX=#aux::str_delete_count
-        jsr     DrawFileCountWithSuffix
-
-        TAIL_CALL UnshieldCursor
+        TAIL_CALL DrawFileCountWithSuffix
 .endproc ; _DeleteDialogEnumerationCallback
 
 .proc _DeleteDialogConfirmCallback
@@ -11122,13 +11108,12 @@ next_file:
 ;;; Does not decrement count, just repaints path so that the correct
 ;;; path is visible if an alert is shown when finishing a directory.
 .proc DeleteRefreshProgress
-        jsr     SetPortForProgressDialogAndShieldCursor
+        jsr     SetPortForProgressDialog
 
         CALL    DrawProgressDialogLabel, Y=#1, AX=#aux::str_file_colon
         CALL    DrawTargetFilePath, AX=#src_path_buf
 
-        jsr     DrawProgressDialogFilesRemaining
-        TAIL_CALL UnshieldCursor
+        TAIL_CALL DrawProgressDialogFilesRemaining
 .endproc ; DeleteRefreshProgress
 
 ;;; ============================================================
@@ -11592,11 +11577,14 @@ ShowErrorAlertDst := ShowErrorAlertImpl::dst
         lda     #0
         sta     icon_index
         sta     result_flag
+        sta     volume_flag
 
     REPEAT
         icon_index := *+1
         ldx     #SELF_MODIFIED_BYTE
-        BREAK_IF X = selected_icon_count
+      IF X = selected_icon_count
+        RETURN  A=result_flag
+      END_IF
 
         lda     selected_icon_list,x
         cmp     trash_icon_num
@@ -11623,6 +11611,7 @@ retry:  jsr     GetSrcFileInfo
 
         ;; Special cases for volumes
       IF u8 selected_window_id = #::kDesktopWindowId
+        SET_BIT7_FLAG volume_flag
         ;; Volume - determine write-protect state
         CLEAR_BIT7_FLAG write_protected_flag
         ldx     icon_index
@@ -11665,10 +11654,9 @@ retry:  jsr     GetSrcFileInfo
 next:   inc     icon_index
     FOREVER
 
-done:   copy8   #0, operation_dst_path
-        RETURN  A=result_flag
-
 result_flag:                    ; bit7
+        .byte   0
+volume_flag:                    ; bit7
         .byte   0
 vol_used_blocks:
         .word   0
@@ -11681,8 +11669,6 @@ write_protected_flag:
 ;;; Open and populate the dialog
 
 .proc _DialogOpen
-        CLEAR_BIT7_FLAG has_input_field_flag
-
         lda     #kPromptButtonsOKCancel
         ldx     icon_index
         inx
@@ -11695,22 +11681,10 @@ write_protected_flag:
         MGTK_CALL MGTK::MoveTo, prompt_dialog_title_pos
         MGTK_CALL MGTK::DrawStringCentered, aux::label_get_info
 
-        ;; Draw labels
-        CALL    DrawDialogLabel, Y=#1 | DDL_LRIGHT, AX=#aux::str_info_name
-        CALL    DrawDialogLabel, Y=#2 | DDL_LRIGHT, AX=#aux::str_info_type
-        CALL    DrawDialogLabel, Y=#4 | DDL_LRIGHT, AX=#aux::str_info_create
-        CALL    DrawDialogLabel, Y=#5 | DDL_LRIGHT, AX=#aux::str_info_mod
-
-    IF u8 selected_window_id = #::kDesktopWindowId
-        CALL    DrawDialogLabel, Y=#3 | DDL_LRIGHT, AX=#aux::str_info_vol_size
-        CALL    DrawDialogLabel, Y=#6 | DDL_LRIGHT, AX=#aux::str_info_protected
-    ELSE
-        CALL    DrawDialogLabel, Y=#3 | DDL_LRIGHT, AX=#aux::str_info_file_size
-    END_IF
-
         ;; --------------------------------------------------
         ;; Name
 
+        CALL    DrawDialogLabel, Y=#1 | DDL_LRIGHT, AX=#aux::str_info_name
         ldx     icon_index
         CALL    GetIconName, A=selected_icon_list,x
         CALL    DrawDialogLabel, Y=#1 | DDL_VALUE
@@ -11718,7 +11692,8 @@ write_protected_flag:
         ;; --------------------------------------------------
         ;; Type
 
-    IF u8 selected_window_id = #::kDesktopWindowId
+        CALL    DrawDialogLabel, Y=#2 | DDL_LRIGHT, AX=#aux::str_info_type
+    IF bit volume_flag : NS
         ;; Volume
         CALL    DrawDialogLabel, Y=#2 | DDL_VALUE, AX=#aux::str_info_type_volume
     ELSE
@@ -11737,20 +11712,20 @@ write_protected_flag:
         ;; --------------------------------------------------
         ;; Size/Blocks
 
-        ldax    src_file_info_params::blocks_used
-        ldy     src_file_info_params::storage_type
-    IF Y = #ST_VOLUME_DIRECTORY
+    IF bit volume_flag : NS
         ;; ProDOS TRM 4.4.5:
         ;; "When file information about a volume directory is requested, the
         ;; total number of blocks on the volume is returned in the `aux_type`
         ;; field and the total blocks for all files is returned in `blocks_used`.
-        stax    vol_used_blocks
+        copy16  src_file_info_params::blocks_used, vol_used_blocks
         copy16  src_file_info_params::aux_type, vol_total_blocks
 
+        CALL    DrawDialogLabel, Y=#3 | DDL_LRIGHT, AX=#aux::str_info_vol_size
         ;; Display will be handled later via `_GetDirSize`
     ELSE
         ;; A regular file, so just show the size
-        phax
+        CALL    DrawDialogLabel, Y=#3 | DDL_LRIGHT, AX=#aux::str_info_file_size
+        push16  src_file_info_params::blocks_used
         FORMAT_MESSAGE 1, aux::str_info_size_file_format
         CALL    DrawDialogLabel, Y=#3 | DDL_VALUE, AX=#text_input_buf
     END_IF
@@ -11758,6 +11733,7 @@ write_protected_flag:
         ;; --------------------------------------------------
         ;; Created date
 
+        CALL    DrawDialogLabel, Y=#4 | DDL_LRIGHT, AX=#aux::str_info_create
         COPY_STRUCT DateTime, src_file_info_params::create_date, datetime_for_conversion
         jsr     ComposeDateString
         CALL    DrawDialogLabel, Y=#4 | DDL_VALUE, AX=#text_buffer2
@@ -11765,6 +11741,7 @@ write_protected_flag:
         ;; --------------------------------------------------
         ;; Modified date
 
+        CALL    DrawDialogLabel, Y=#5 | DDL_LRIGHT, AX=#aux::str_info_mod
         COPY_STRUCT DateTime, src_file_info_params::mod_date, datetime_for_conversion
         jsr     ComposeDateString
         CALL    DrawDialogLabel, Y=#5 | DDL_VALUE, AX=#text_buffer2
@@ -11772,8 +11749,9 @@ write_protected_flag:
         ;; --------------------------------------------------
         ;; Locked/Protected
 
-    IF u8 selected_window_id = #::kDesktopWindowId
+    IF bit volume_flag : NS
         ;; Volume - regular label
+        CALL    DrawDialogLabel, Y=#6 | DDL_LRIGHT, AX=#aux::str_info_protected
         ldax    #aux::str_info_no
       IF bit write_protected_flag : NS
         ldax    #aux::str_info_yes
@@ -11789,10 +11767,6 @@ write_protected_flag:
       END_IF
         stx     locked_button::state
         BTK_CALL BTK::CheckboxDraw, locked_button
-
-        ;; Assign hooks; reset in `OpenPromptDialog`
-        copy16  #_HandleClick, main::PromptDialogClickHandlerHook
-        copy16  #_HandleKey, main::PromptDialogKeyHandlerHook
     END_IF
 
         rts
@@ -11802,12 +11776,13 @@ write_protected_flag:
 ;;; Recursively count child files / sizes
 
 .proc _GetDirSize
-    IF u8 selected_window_id <> #::kDesktopWindowId
-        copy16  #1, file_count
-        copy16  src_file_info_params::blocks_used, num_blocks
-    ELSE
         copy16  #0, file_count
         copy16  #0, num_blocks
+
+    IF bit volume_flag : NC
+        ;; Directory - include the directory itself
+        copy16  #1, file_count
+        copy16  src_file_info_params::blocks_used, num_blocks
     END_IF
 
         COPY_BYTES kOpTraversalCallbacksSize, operation_traversal_callbacks_for_getinfo, operation_traversal_callbacks
@@ -11843,7 +11818,7 @@ operation_traversal_callbacks_for_getinfo:
 
         CALL    IsPlural, AX=file_count ; sets C
 
-    IF u8 selected_window_id = #::kDesktopWindowId
+    IF bit volume_flag : NS
         ;; arg3 = vol size
         push16  vol_total_blocks
       IF CS                     ; C from `IsPlural` above
@@ -11868,11 +11843,11 @@ num_blocks:
 .endproc ; _GetDirSize
 
 ;;; ------------------------------------------------------------
-;;; Event loop and (hooked) event handlers
+;;; Event loop and event handlers
 
 .proc _DialogRun
     DO
-        jsr     PromptEventLoop
+        jsr     _EventLoop
     WHILE NS
 
         pha
@@ -11880,21 +11855,109 @@ num_blocks:
         pla
         rts
 
+.proc _EventLoop
+        jsr     SystemTask
+        jsr     GetNextEvent
+
+        IF A = #MGTK::EventKind::button_down \
+          GOTO _ClickHandler
+        IF A = #MGTK::EventKind::key_down \
+          GOTO _KeyHandler
+
+        jmp     _EventLoop
 .endproc ; _DialogRun
 
-.proc _HandleClick
-        MGTK_CALL MGTK::InRect, locked_button::rect
-    IF NOT_ZERO
-        jsr     _ToggleFileLock
-    END_IF
-        RETURN  A=#$FF
-.endproc ; _HandleClick
+;;; Click handler for prompt dialog
 
-.proc _HandleKey
-        cmp     #CHAR_CTRL_L
-        beq     _ToggleFileLock
+.proc _ClickHandler
+        MGTK_CALL MGTK::FindWindow, findwindow_params
+        IF u8 findwindow_params::window_id <> #winfo_prompt_dialog::kWindowId OR \
+           u8 findwindow_params::which_area <> #MGTK::Area::content \
+          RETURN A=#$FF
+
+        jsr     PromptDialogMapCoords
+
+        MGTK_CALL MGTK::InRect, ok_button::rect
+    IF NOT_ZERO
+        BTK_CALL BTK::Track, ok_button
+      IF NC                     ; N=0/Z=1 if clicked
+        lda     #PromptResult::ok
+      END_IF
         rts
-.endproc ; _HandleKey
+    END_IF
+
+        ASSERT_EQUALS ::kPromptButtonsOKCancel & ::N_FLAG_MASK, $00
+    IF bit prompt_button_flags : NC
+        MGTK_CALL MGTK::InRect, cancel_button::rect
+      IF NOT_ZERO
+        BTK_CALL BTK::Track, cancel_button
+       IF NC                    ; N=0/Z=1 if clicked
+        lda     #PromptResult::cancel
+       END_IF
+        rts
+      END_IF
+    END_IF
+
+    IF bit volume_flag : NS
+        MGTK_CALL MGTK::InRect, locked_button::rect
+      IF NOT_ZERO
+        jsr     _ToggleFileLock
+      END_IF
+    END_IF
+
+        RETURN  A=#$FF
+
+.endproc ; _ClickHandler
+
+;;; Key handler for prompt dialog
+
+.proc _KeyHandler
+    IF u8 event_params::modifiers = #0
+        ;; No modifiers
+
+        lda     event_params::key
+
+        IF A = #CHAR_RETURN \
+          GOTO _HandleKeyOK
+
+      IF A = #CHAR_ESCAPE
+        bit     prompt_button_flags
+        ASSERT_EQUALS ::kPromptButtonsOKCancel & ::N_FLAG_MASK, $00
+        bpl     _HandleKeyCancel
+        bmi     _HandleKeyOK    ; always
+      END_IF
+
+      IF bit volume_flag : NS
+       IF A = #CHAR_CTRL_L
+        jsr     _ToggleFileLock
+       END_IF
+      END_IF
+
+    END_IF
+
+        RETURN  A=#$FF
+
+        ;; --------------------------------------------------
+
+.proc _HandleKeyOK
+        BTK_CALL BTK::Flash, ok_button
+        IF NS \
+          RETURN A=#$FF          ; ignore
+
+        RETURN  A=#PromptResult::ok
+.endproc ; _HandleKeyOK
+
+.proc _HandleKeyCancel
+        BTK_CALL BTK::Flash, cancel_button
+        RETURN  A=#PromptResult::cancel
+.endproc ; _HandleKeyCancel
+
+.endproc ; _KeyHandler
+
+.endproc ; _DialogRun
+
+;;; ------------------------------------------------------------
+;;; Invoked when the "Locked" checkbox is toggled
 
 .proc _ToggleFileLock
         ;; Modify file
@@ -12290,7 +12353,7 @@ DoRename        := DoRenameImpl::start
         IF A <> #winfo_rename_dialog::kWindowId \
           RETURN A=#PromptResult::ok
 
-        copy8   winfo_rename_dialog, event_params
+        copy8   winfo_rename_dialog, screentowindow_params::window_id
         MGTK_CALL MGTK::ScreenToWindow, screentowindow_params
         MGTK_CALL MGTK::MoveTo, screentowindow_params::window
         COPY_STRUCT screentowindow_params::window, rename_le_params::coords
@@ -13143,174 +13206,6 @@ found_slash:
         RETURN  AX=bits
 .endproc ; CalculateCaseBits
 
-;;; ============================================================
-;;; Message handler for OK/Cancel dialog
-
-;;; Outputs: N=0/Z=1 if ok, N=0/Z=0 if canceled; N=1 means call again
-
-        PROC_USED_IN_FORMAT_ERASE_OVERLAY
-.proc PromptEventLoop
-    IF bit has_input_field_flag : NS
-        LETK_CALL LETK::Idle, prompt_le_params
-    END_IF
-
-        jsr     SystemTask
-        jsr     GetNextEvent
-
-        IF A = #MGTK::EventKind::button_down GOTO _ClickHandler
-        IF A = #MGTK::EventKind::key_down    JUMP _KeyHandler
-
-        ;; Does the dialog have an input field?
-        bit     has_input_field_flag
-        bpl     PromptEventLoop
-
-        IF A <> #kEventKindMouseMoved GOTO PromptEventLoop
-
-        ;; Check if mouse is over input field, change cursor appropriately.
-        copy8   winfo_prompt_dialog, screentowindow_params::window_id
-        MGTK_CALL MGTK::ScreenToWindow, screentowindow_params
-        MGTK_CALL MGTK::MoveTo, screentowindow_params::window
-        MGTK_CALL MGTK::InRect, name_input_rect
-        ASSERT_EQUALS MGTK::inrect_outside, 0
-    IF NOT ZERO
-        jsr     SetCursorIBeam  ; over prompt line edit
-        jmp     PromptEventLoop
-    END_IF
-
-        jsr     SetCursorPointer ; not over prompt line edit
-        jmp     PromptEventLoop
-
-;;; Click handler for prompt dialog
-
-.proc _ClickHandler
-        MGTK_CALL MGTK::FindWindow, findwindow_params
-        IF u8 findwindow_params::which_area <> #MGTK::Area::content \
-          RETURN A=#$FF
-
-        IF u8 findwindow_params::window_id <> #winfo_prompt_dialog::kWindowId \
-          RETURN A=#$FF
-
-        copy8   winfo_prompt_dialog, event_params
-        MGTK_CALL MGTK::ScreenToWindow, screentowindow_params
-        MGTK_CALL MGTK::MoveTo, screentowindow_params::window
-
-        MGTK_CALL MGTK::InRect, ok_button::rect
-    IF NOT_ZERO
-        BTK_CALL BTK::Track, ok_button
-      IF NC                     ; N=0/Z=1 if clicked
-        lda     #PromptResult::ok
-      END_IF
-        rts
-    END_IF
-
-        bit     prompt_button_flags
-        ASSERT_EQUALS ::kPromptButtonsOKCancel & ::N_FLAG_MASK, $00
-    IF NC
-        MGTK_CALL MGTK::InRect, cancel_button::rect
-      IF NOT_ZERO
-        BTK_CALL BTK::Track, cancel_button
-       IF NC                    ; N=0/Z=1 if clicked
-        lda     #PromptResult::cancel
-       END_IF
-        rts
-      END_IF
-    END_IF
-
-    IF bit has_input_field_flag : NC
-        lda     #$FF            ; in case handler is just RTS
-        jmp     (PromptDialogClickHandlerHook)
-    END_IF
-
-        ;; Was click inside text box?
-        MGTK_CALL MGTK::InRect, name_input_rect
-    IF NOT_ZERO
-        COPY_STRUCT screentowindow_params::window, prompt_le_params::coords
-        LETK_CALL LETK::Click, prompt_le_params
-    END_IF
-
-        RETURN  A=#$FF
-.endproc ; _ClickHandler
-
-;;; Key handler for prompt dialog
-
-.proc _KeyHandler
-        copy8   event_params::key, prompt_le_params::key
-
-        ldx     event_params::modifiers
-        stx     prompt_le_params::modifiers
-    IF NOT_ZERO
-        ;; Modifiers
-
-      IF bit has_input_field_flag : NS
-        LETK_CALL LETK::Key, prompt_le_params
-        jsr     UpdateOKButton
-      ELSE
-        jsr     KeyHookRelay
-        RETURN  A=#$FF
-      END_IF
-
-    ELSE
-        ;; No modifiers
-
-        cmp     #CHAR_RETURN
-        beq     _HandleKeyOK
-
-      IF A = #CHAR_ESCAPE
-        bit     prompt_button_flags
-        ASSERT_EQUALS ::kPromptButtonsOKCancel & ::N_FLAG_MASK, $00
-        bpl     _HandleKeyCancel
-        bmi     _HandleKeyOK    ; always
-      END_IF
-
-      IF bit has_input_field_flag : NS
-        jsr     IsControlChar   ; pass through control characters
-        bcc     allow
-        CALL    IsFilenameChar, Y=prompt_line_edit_rec+LETK::LineEditRecord::caret_pos
-        bcs     ignore
-allow:  LETK_CALL LETK::Key, prompt_le_params
-        jsr     UpdateOKButton
-ignore:
-      ELSE
-        jsr     KeyHookRelay
-        RETURN  A=#$FF
-      END_IF
-
-    END_IF
-        RETURN  A=#$FF
-
-        ;; --------------------------------------------------
-
-KeyHookRelay:
-        jmp     (PromptDialogKeyHandlerHook)
-
-.proc _HandleKeyOK
-        BTK_CALL BTK::Flash, ok_button
-        IF NS \
-          RETURN A=#$FF          ; ignore
-
-        RETURN  A=#PromptResult::ok
-.endproc ; _HandleKeyOK
-
-.proc _HandleKeyCancel
-        BTK_CALL BTK::Flash, cancel_button
-        RETURN  A=#PromptResult::cancel
-.endproc ; _HandleKeyCancel
-
-.endproc ; _KeyHandler
-
-.endproc ; PromptEventLoop
-
-        PROC_USED_IN_FORMAT_ERASE_OVERLAY
-
-;;; NOTE: These are referenced by indirect JMP and *must not*
-;;; cross page boundaries.
-PAD_IF_NEEDED_TO_AVOID_PAGE_BOUNDARY
-PromptDialogClickHandlerHook:
-        .addr   SELF_MODIFIED
-
-PAD_IF_NEEDED_TO_AVOID_PAGE_BOUNDARY
-PromptDialogKeyHandlerHook:
-        .addr   SELF_MODIFIED
 
 ;;; ============================================================
 
@@ -13377,12 +13272,6 @@ ignore: RETURN  C=1
 .proc SetPortForProgressDialog
         TAIL_CALL SetPortForWindowId, A=#winfo_progress_dialog::kWindowId ; ASSERT: not obscured
 .endproc ; SetPortForProgressDialog
-
-.proc SetPortForProgressDialogAndShieldCursor
-        jsr     SetPortForProgressDialog
-        MGTK_CALL MGTK::ShieldCursor, aux::progress_dialog_frame_rect
-        rts
-.endproc ; SetPortForProgressDialogAndShieldCursor
 
 ;;; ============================================================
 
@@ -13859,13 +13748,7 @@ params:  .res    3
 
 ;;; ============================================================
 
-        PROC_USED_CLEARING_UPDATES
-.proc UnshieldCursor
-        MGTK_CALL MGTK::UnshieldCursor
-        rts
-.endproc ; UnshieldCursor
-
-;;; ============================================================
+;;; Open the dialog shared between "Get Info" and Format/Erase
 
 ;;; Inputs: A = new `prompt_button_flags` value
 
@@ -13874,13 +13757,6 @@ params:  .res    3
         sta     prompt_button_flags
 
         copy8   #BTK::kButtonStateNormal, ok_button::state
-
-        lda     #0
-        sta     has_input_field_flag
-        sta     has_device_picker_flag
-
-        copy16  #NoOp, PromptDialogClickHandlerHook
-        copy16  #NoOp, PromptDialogKeyHandlerHook
 
         MGTK_CALL MGTK::OpenWindow, winfo_prompt_dialog
         jsr     SetPortForPromptDialog
@@ -13914,6 +13790,19 @@ params:  .res    3
 
 ;;; ============================================================
 
+;;; Prepares for `MGTK::InRect` calls in `winfo_prompt_dialog` after
+;;; an event by mapping the coords to the dialog then calling
+;;; `MGTK::MoveTo`
+        PROC_USED_IN_FORMAT_ERASE_OVERLAY
+.proc PromptDialogMapCoords
+        copy8   winfo_prompt_dialog, screentowindow_params::window_id
+        MGTK_CALL MGTK::ScreenToWindow, screentowindow_params
+        MGTK_CALL MGTK::MoveTo, screentowindow_params::window
+        rts
+.endproc ; PromptDialogMapCoords
+
+;;; ============================================================
+
 ;;; Draw dialog label.
 ;;; A,X has pointer to string
 ;;; Y has row number (1, 2, ... ) in low nibble, alignment in top nibble
@@ -13933,6 +13822,8 @@ params:  .res    3
         ptr := $6
 
         stax    ptr
+        stax    string_addr
+
         tya
         and     #%00001111
         sta     row
@@ -13967,66 +13858,13 @@ params:  .res    3
         jsr     Multiply_16_8_16
         addax   #aux::kDialogLabelBaseY, dialog_label_pos::ycoord
         MGTK_CALL MGTK::MoveTo, dialog_label_pos
-        copy16  ptr, @addr
-
-        ;; Compute shield rect
-        lda     dialog_label_pos::xcoord
-        sta     tmp_rect::x1
-        clc
-        adc     result
-        sta     tmp_rect::x2
-        lda     dialog_label_pos::xcoord+1
-        sta     tmp_rect::x1+1
-        adc     result+1
-        sta     tmp_rect::x2+1
-
-        lda     dialog_label_pos::ycoord
-        sta     tmp_rect::y2
-        sec
-        sbc     #<kSystemFontHeight
-        sta     tmp_rect::y1
-        lda     dialog_label_pos::ycoord+1
-        sta     tmp_rect::y2+2
-        sbc     #>kSystemFontHeight
-        sta     tmp_rect::y1+1
 
         ;; Restore default X position
         copy16  #kDialogLabelDefaultX, dialog_label_pos::xcoord
 
-        MGTK_CALL MGTK::ShieldCursor, tmp_rect
-        MGTK_CALL MGTK::DrawStringForward, SELF_MODIFIED, @addr
-        TAIL_CALL UnshieldCursor
+        MGTK_CALL MGTK::DrawStringForward, SELF_MODIFIED, string_addr
+        rts
 .endproc ; DrawDialogLabel
-
-;;; ============================================================
-
-        PROC_USED_IN_FORMAT_ERASE_OVERLAY
-.proc UpdateOKButton
-    IF bit has_device_picker_flag : NS
-        lda     #0
-        jsr     ::FormatEraseOverlay::ValidSelection ; preserves A
-        bpl     set_state
-        lda     #$80
-        bne     set_state       ; always
-    END_IF
-
-        bit     has_input_field_flag
-        bpl     ret
-
-        lda     #BTK::kButtonStateNormal
-        ldx     text_input_buf
-    IF ZERO
-        lda     #BTK::kButtonStateChecked
-    END_IF
-
-set_state:
-    IF A <> ok_button::state
-        sta     ok_button::state
-        BTK_CALL BTK::Hilite, ok_button
-    END_IF
-
-ret:    rts
-.endproc ; UpdateOKButton
 
 ;;; ============================================================
 
