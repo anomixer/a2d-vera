@@ -126,37 +126,9 @@ kScreenHeight   = 192
 
         ;; Param length format is a byte pair;
         ;; * first byte is ZP address to copy bytes to
-        ;; * second byte's high bit is "hide cursor" flag
-        ;; * rest of second byte is # bytes to copy
+        ;; * second byte is # bytes to copy
 
-        ldy     param_lengths+1,x ; Check "hide cursor" flag
-    IF NS
-      IF bit desktop_initialized_flag : NS
-        txa                     ; if high bit was set, stash
-        pha                     ; registers and params_addr and then
-        tya                     ; hide cursor
-        pha
-
-       IF bit cursor_shield_count : NC; unless globally overridden!
-        lda     params_addr
-        pha
-        lda     params_addr+1
-        pha
-        dec     autohide_cursor_flag ; set flag
-        jsr     HideCursorImpl
-        pla
-        sta     params_addr+1
-        pla
-        sta     params_addr
-       END_IF
-
-        pla
-        and     #$7F            ; clear high bit in length count
-        tay                     ; Y = length
-        pla
-        tax                     ; X = command index * 2
-      END_IF
-    END_IF
+        ldy     param_lengths+1,x ; # bytes to copy
 
         ;; Copy params (X = index * 2, Y = length)
         lda     param_lengths,x ; ZP offset for params
@@ -175,13 +147,6 @@ kScreenHeight   = 192
 
         ;; Exposed for routines to call directly
 cleanup:
-
-    IF bit desktop_initialized_flag : NS
-      IF bit autohide_cursor_flag : NS
-        inc     autohide_cursor_flag ; clear flag
-        jsr     ShowCursorImpl
-      END_IF
-    END_IF
 
     IF bit preserve_zp_flag : NS
         jsr     ApplyPortToActivePort
@@ -384,145 +349,140 @@ jump_table:
         ;; (length, ZP destination, hide cursor flag)
 param_lengths:
 
-.macro PARAM_DEFN length, zp, cursor
-        .byte zp, ((length) | ((cursor) << 7))
+.macro PARAM_DEFN length, zp
+        .byte zp, length
 .endmacro
-
-        ;; Primitives that draw must either hide or shield the cursor.
-        kCursorIgnore = 0       ; does not draw, or non-primitive
-        kCursorHide   = 1
-        kCursorShield = 0       ; for documentation purposes
 
         ;; ----------------------------------------
         ;; Graphics Primitives
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $00 NoOp
+        PARAM_DEFN  0, $00                ; $00 NoOp
 
         ;; Initialization
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $01 InitGraf
-        PARAM_DEFN  1, $82, kCursorIgnore                ; $02 SetSwitches
+        PARAM_DEFN  0, $00                ; $01 InitGraf
+        PARAM_DEFN  1, $82                ; $02 SetSwitches
 
         ;; GrafPort
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $03 InitPort
-        PARAM_DEFN 36, current_grafport, kCursorIgnore   ; $04 SetPort
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $05 GetPort
-        PARAM_DEFN 16, current_portmap, kCursorIgnore    ; $06 SetPortBits
-        PARAM_DEFN  1, current_penmode, kCursorIgnore    ; $07 SetPenMode
-        PARAM_DEFN  8, current_penpattern, kCursorIgnore ; $08 SetPattern
-        PARAM_DEFN  2, current_colormasks, kCursorIgnore ; $09 SetColorMasks
-        PARAM_DEFN  2, current_pensize, kCursorIgnore    ; $0A SetPenSize
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $0B SetFont
-        PARAM_DEFN  1, current_textback, kCursorIgnore   ; $0C SetTextBG
+        PARAM_DEFN  0, $00                ; $03 InitPort
+        PARAM_DEFN 36, current_grafport   ; $04 SetPort
+        PARAM_DEFN  0, $00                ; $05 GetPort
+        PARAM_DEFN 16, current_portmap    ; $06 SetPortBits
+        PARAM_DEFN  1, current_penmode    ; $07 SetPenMode
+        PARAM_DEFN  8, current_penpattern ; $08 SetPattern
+        PARAM_DEFN  2, current_colormasks ; $09 SetColorMasks
+        PARAM_DEFN  2, current_pensize    ; $0A SetPenSize
+        PARAM_DEFN  0, $00                ; $0B SetFont
+        PARAM_DEFN  1, current_textback   ; $0C SetTextBG
 
         ;; Drawing
-        PARAM_DEFN  4, $A1, kCursorIgnore                ; $0D Move
-        PARAM_DEFN  4, current_penloc, kCursorIgnore     ; $0E MoveTo
-        PARAM_DEFN  4, $A1, kCursorHide                  ; $0F Line
-        PARAM_DEFN  4, $92, kCursorHide                  ; $10 LineTo
-        PARAM_DEFN  8, $92, kCursorShield                ; $11 PaintRect
-        PARAM_DEFN  8, $9F, kCursorShield                ; $12 FrameRect
-        PARAM_DEFN  8, $92, kCursorIgnore                ; $13 InRect
-        PARAM_DEFN 16, $8A, kCursorShield                ; $14 PaintBits
-        PARAM_DEFN  0, $00, kCursorHide                  ; $15 PaintPoly
-        PARAM_DEFN  0, $00, kCursorHide                  ; $16 FramePoly
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $17 InPoly
+        PARAM_DEFN  4, $A1                ; $0D Move
+        PARAM_DEFN  4, current_penloc     ; $0E MoveTo
+        PARAM_DEFN  4, $A1                ; $0F Line
+        PARAM_DEFN  4, $92                ; $10 LineTo
+        PARAM_DEFN  8, $92                ; $11 PaintRect
+        PARAM_DEFN  8, $9F                ; $12 FrameRect
+        PARAM_DEFN  8, $92                ; $13 InRect
+        PARAM_DEFN 16, $8A                ; $14 PaintBits
+        PARAM_DEFN  0, $00                ; $15 PaintPoly
+        PARAM_DEFN  0, $00                ; $16 FramePoly
+        PARAM_DEFN  0, $00                ; $17 InPoly
 
         ;; Text
-        PARAM_DEFN  3, $A1, kCursorIgnore                ; $18 TextWidth
-        PARAM_DEFN  3, $A1, kCursorShield                ; $19 DrawText
+        PARAM_DEFN  3, $A1                ; $18 TextWidth
+        PARAM_DEFN  3, $A1                ; $19 DrawText
 
         ;; Utility
-        PARAM_DEFN  1, $82, kCursorIgnore                ; $1A SetZP1
-        PARAM_DEFN  1, $82, kCursorIgnore                ; $1B SetZP2
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $1C Version
+        PARAM_DEFN  1, $82                ; $1A SetZP1
+        PARAM_DEFN  1, $82                ; $1B SetZP2
+        PARAM_DEFN  0, $00                ; $1C Version
 
         ;; ----------------------------------------
         ;; MouseGraphics ToolKit Calls
 
         ;; Initialization
-        PARAM_DEFN 12, $82, kCursorIgnore                ; $1D StartDeskTop
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $1E StopDeskTop
-        PARAM_DEFN  3, $82, kCursorIgnore                ; $1F SetUserHook
-        PARAM_DEFN  2, $82, kCursorIgnore                ; $20 AttachDriver
-        PARAM_DEFN  2, $82, kCursorIgnore                ; $21 ScaleMouse
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $22 KeyboardMouse
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $23 GetIntHandler
+        PARAM_DEFN 12, $82                ; $1D StartDeskTop
+        PARAM_DEFN  0, $00                ; $1E StopDeskTop
+        PARAM_DEFN  3, $82                ; $1F SetUserHook
+        PARAM_DEFN  2, $82                ; $20 AttachDriver
+        PARAM_DEFN  2, $82                ; $21 ScaleMouse
+        PARAM_DEFN  0, $00                ; $22 KeyboardMouse
+        PARAM_DEFN  0, $00                ; $23 GetIntHandler
 
         ;; Cursor Manager
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $24 SetCursor
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $25 ShowCursor
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $26 HideCursor
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $27 ObscureCursor
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $28 GetCursorAdr
+        PARAM_DEFN  0, $00                ; $24 SetCursor
+        PARAM_DEFN  0, $00                ; $25 ShowCursor
+        PARAM_DEFN  0, $00                ; $26 HideCursor
+        PARAM_DEFN  0, $00                ; $27 ObscureCursor
+        PARAM_DEFN  0, $00                ; $28 GetCursorAdr
 
         ;; Event Manager
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $29 CheckEvents
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $2A GetEvent
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $2B FlushEvents
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $2C PeekEvent
-        PARAM_DEFN  5, $82, kCursorIgnore                ; $2D PostEvent
-        PARAM_DEFN  1, $82, kCursorIgnore                ; $2E SetKeyEvent
+        PARAM_DEFN  0, $00                ; $29 CheckEvents
+        PARAM_DEFN  0, $00                ; $2A GetEvent
+        PARAM_DEFN  0, $00                ; $2B FlushEvents
+        PARAM_DEFN  0, $00                ; $2C PeekEvent
+        PARAM_DEFN  5, $82                ; $2D PostEvent
+        PARAM_DEFN  1, $82                ; $2E SetKeyEvent
 
         ;; Menu Manager
-        PARAM_DEFN  4, $82, kCursorIgnore                ; $2F InitMenu
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $30 SetMenu
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $31 MenuSelect
-        PARAM_DEFN  4, $C7, kCursorIgnore                ; $32 MenuKey
-        PARAM_DEFN  1, $C7, kCursorIgnore                ; $33 HiliteMenu
-        PARAM_DEFN  2, $C7, kCursorIgnore                ; $34 DisableMenu
-        PARAM_DEFN  3, $C7, kCursorIgnore                ; $35 DisableItem
-        PARAM_DEFN  3, $C7, kCursorIgnore                ; $36 CheckItem
-        PARAM_DEFN  4, $C7, kCursorIgnore                ; $37 SetMark
+        PARAM_DEFN  4, $82                ; $2F InitMenu
+        PARAM_DEFN  0, $00                ; $30 SetMenu
+        PARAM_DEFN  0, $00                ; $31 MenuSelect
+        PARAM_DEFN  4, $C7                ; $32 MenuKey
+        PARAM_DEFN  1, $C7                ; $33 HiliteMenu
+        PARAM_DEFN  2, $C7                ; $34 DisableMenu
+        PARAM_DEFN  3, $C7                ; $35 DisableItem
+        PARAM_DEFN  3, $C7                ; $36 CheckItem
+        PARAM_DEFN  4, $C7                ; $37 SetMark
 
         ;; Window Manager
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $38 OpenWindow
-        PARAM_DEFN  1, $82, kCursorIgnore                ; $39 CloseWindow
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $3A CloseAll
-        PARAM_DEFN  1, $82, kCursorIgnore                ; $3B GetWinPtr
-        PARAM_DEFN  3, $82, kCursorIgnore                ; $3C GetWinPort
-        PARAM_DEFN  2, $82, kCursorIgnore                ; $3D SetWinPort
-        PARAM_DEFN  1, $82, kCursorIgnore                ; $3E BeginUpdate
-        PARAM_DEFN  1, $82, kCursorIgnore                ; $3F EndUpdate
-        PARAM_DEFN  4, current_penloc, kCursorIgnore     ; $40 FindWindow
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $41 FrontWindow
-        PARAM_DEFN  1, $82, kCursorIgnore                ; $42 SelectWindow
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $43 TrackGoAway
-        PARAM_DEFN  5, $82, kCursorIgnore                ; $44 DragWindow
-        PARAM_DEFN  5, $82, kCursorIgnore                ; $45 GrowWindow
-        PARAM_DEFN  5, $82, kCursorIgnore                ; $46 ScreenToWindow
-        PARAM_DEFN  5, $82, kCursorIgnore                ; $47 WindowToScreen
+        PARAM_DEFN  0, $00                ; $38 OpenWindow
+        PARAM_DEFN  1, $82                ; $39 CloseWindow
+        PARAM_DEFN  0, $00                ; $3A CloseAll
+        PARAM_DEFN  1, $82                ; $3B GetWinPtr
+        PARAM_DEFN  3, $82                ; $3C GetWinPort
+        PARAM_DEFN  2, $82                ; $3D SetWinPort
+        PARAM_DEFN  1, $82                ; $3E BeginUpdate
+        PARAM_DEFN  1, $82                ; $3F EndUpdate
+        PARAM_DEFN  4, current_penloc     ; $40 FindWindow
+        PARAM_DEFN  0, $00                ; $41 FrontWindow
+        PARAM_DEFN  1, $82                ; $42 SelectWindow
+        PARAM_DEFN  0, $00                ; $43 TrackGoAway
+        PARAM_DEFN  5, $82                ; $44 DragWindow
+        PARAM_DEFN  5, $82                ; $45 GrowWindow
+        PARAM_DEFN  5, $82                ; $46 ScreenToWindow
+        PARAM_DEFN  5, $82                ; $47 WindowToScreen
 
         ;; Control Manager
-        PARAM_DEFN  4, current_penloc, kCursorIgnore     ; $48 FindControl
-        PARAM_DEFN  2, $82, kCursorIgnore                ; $49 SetCtlMax
-        PARAM_DEFN  5, $82, kCursorIgnore                ; $4A TrackThumb
-        PARAM_DEFN  2, $8C, kCursorIgnore                ; $4B UpdateThumb
-        PARAM_DEFN  2, $8C, kCursorIgnore                ; $4C ActivateCtl
+        PARAM_DEFN  4, current_penloc     ; $48 FindControl
+        PARAM_DEFN  2, $82                ; $49 SetCtlMax
+        PARAM_DEFN  5, $82                ; $4A TrackThumb
+        PARAM_DEFN  2, $8C                ; $4B UpdateThumb
+        PARAM_DEFN  2, $8C                ; $4C ActivateCtl
 
         ;; ----------------------------------------
         ;; Extra Calls
 
-        PARAM_DEFN 16, $8A, kCursorShield                ; $4D BitBlt*
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $4E GetDeskPat
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $4F SetDeskPat
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $50 DrawMenuBar
-        PARAM_DEFN  5, $82, kCursorIgnore                ; $51 GetWinFrameRect
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $52 RedrawDeskTop
-        PARAM_DEFN  7, $82, kCursorIgnore                ; $53 FindControlEx
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $54 FlashMenuBar
-        PARAM_DEFN  8, $92, kCursorHide                  ; $55 SaveScreenRect*
-        PARAM_DEFN  8, $92, kCursorHide                  ; $56 RestoreScreenRect*
-        PARAM_DEFN  6, $82, kCursorIgnore                ; $57 InflateRect
-        PARAM_DEFN  4, $82, kCursorIgnore                ; $58 UnionRects
-        PARAM_DEFN  6, $82, kCursorIgnore                ; $59 MulDiv
-        PARAM_DEFN  8, $92, kCursorIgnore                ; $5A ShieldCursor
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $5B UnshieldCursor
-        PARAM_DEFN  2, $A1, kCursorIgnore                ; $5C StringWidth*
-        PARAM_DEFN  0, $00, kCursorShield                ; $5D DrawString*
-        PARAM_DEFN  0, $00, kCursorIgnore                ; $5E WaitVBL
-        PARAM_DEFN  3, $A1, kCursorShield                ; $5F DrawTextRight*
-        PARAM_DEFN  0, $00, kCursorShield                ; $60 DrawStringRight*
-        PARAM_DEFN  3, $A1, kCursorShield                ; $5F DrawTextCentered*
-        PARAM_DEFN  0, $00, kCursorShield                ; $60 DrawStringCentered*
+        PARAM_DEFN 16, $8A                ; $4D BitBlt*
+        PARAM_DEFN  0, $00                ; $4E GetDeskPat
+        PARAM_DEFN  0, $00                ; $4F SetDeskPat
+        PARAM_DEFN  0, $00                ; $50 DrawMenuBar
+        PARAM_DEFN  5, $82                ; $51 GetWinFrameRect
+        PARAM_DEFN  0, $00                ; $52 RedrawDeskTop
+        PARAM_DEFN  7, $82                ; $53 FindControlEx
+        PARAM_DEFN  0, $00                ; $54 FlashMenuBar
+        PARAM_DEFN  8, $92                ; $55 SaveScreenRect*
+        PARAM_DEFN  8, $92                ; $56 RestoreScreenRect*
+        PARAM_DEFN  6, $82                ; $57 InflateRect
+        PARAM_DEFN  4, $82                ; $58 UnionRects
+        PARAM_DEFN  6, $82                ; $59 MulDiv
+        PARAM_DEFN  8, $92                ; $5A ShieldCursor
+        PARAM_DEFN  0, $00                ; $5B UnshieldCursor
+        PARAM_DEFN  2, $A1                ; $5C StringWidth*
+        PARAM_DEFN  0, $00                ; $5D DrawString*
+        PARAM_DEFN  0, $00                ; $5E WaitVBL
+        PARAM_DEFN  3, $A1                ; $5F DrawTextRight*
+        PARAM_DEFN  0, $00                ; $60 DrawStringRight*
+        PARAM_DEFN  3, $A1                ; $5F DrawTextCentered*
+        PARAM_DEFN  0, $00                ; $60 DrawStringCentered*
 
         ;; * = conceptually a graphics primitive
 
@@ -1739,27 +1699,28 @@ rect_coords:
         .byte   4,6,0,2
 
 .proc DrawLine
-        x2      := right
-
+        ;; right += penwidth - 1
         ldx     current_penwidth    ; Also: draw horizontal line $92 to $96 at $98
         beq     prts
         dex
         txa
         clc
-        adc     x2
-        sta     x2
+        adc     right
+        sta     right
         bcc     :+
-        inc     x2+1
-
-:       ldx     current_penheight
+        inc     right+1
+:
+        ;; bottom += penheight - 1
+        ldx     current_penheight
         beq     prts
         dex
         txa
         clc
         adc     bottom
         sta     bottom
-        bcc     PaintRectImpl
+        bcc     :+
         inc     bottom+1
+:
         FALL_THROUGH_TO PaintRectImpl
 .endproc ; DrawLine
 
@@ -1775,13 +1736,13 @@ DoPaint:
         jsr     ClipRect
         bcc     prts
 
-        jsr     ShieldCursorImpl
+        jsr     ShieldCursorInternal
 
         jsr     SetUpFillMode
         jsr     SetDest
         jsr     DoFill
 
-        jmp     UnshieldCursorImpl
+        jmp     UnshieldCursorInternal
 
 .endproc ; PaintRectImpl
 
@@ -2038,7 +1999,7 @@ src_width_bytes:
         jsr     ClipRect
         RTS_IF CC
 
-        jsr     ShieldCursorImpl
+        jsr     ShieldCursorInternal
 
         jsr     SetUpFillMode
         lda     width_bytes
@@ -2135,7 +2096,7 @@ src_width_bytes:
 no_bitshift:
         copy16  shift_bits_table,x, DHGRGetSrcbits::shift_bits_jmp_addr
         jsr     BitBlit
-        jmp     UnshieldCursorImpl
+        jmp     UnshieldCursorInternal
 
 kBitsNoBitShift = 0
 kBitsBitShift   = 1
@@ -2996,25 +2957,27 @@ loop:   add16   xdelta,x, current_penloc_x,x, $92,x
 
         ;; Called from elsewhere; draw $92,$94 to $96,$98; values modified
 do_draw_line:
+        ;; Compare y1 and y2
         lda     y2+1
         cmp     y1+1
-        bmi     swap_start_end
-        bne     L57BF
+        bmi     swap_start_end  ; y1 > y2, so swap
+        bne     y_ordered       ; y1 < y2, so draw
         lda     y2
         cmp     y1
-        bcc     swap_start_end
-        bne     L57BF
+        bcc     swap_start_end  ; y1 > y2, so swap
+        bne     y_ordered       ; y1 < y2, so draw
 
-        ;; y1 == y2
+        ;; y1 == y2, so shortcut
         lda     x1
         ldx     x1+1
         cpx     x2+1
-        bmi     draw_line_jmp
-        bne     :+
+        bmi     draw_line_jmp   ; x1 < x2, so draw
+        bne     swap_x          ; x1 > x2 so swap
         cmp     x2
-        bcc     draw_line_jmp
+        bcc     draw_line_jmp   ; x1 < x2, so draw
 
-:       ldy     x2              ; swap so x1 < x2
+swap_x:
+        ldy     x2              ; swap so x1 < x2
         sta     x2
         sty     x1
         ldy     x2+1
@@ -3023,8 +2986,9 @@ do_draw_line:
 draw_line_jmp:
         jmp     DrawLine
 
+        ;; y1 > y2, so swap
 swap_start_end:
-        ldx     #3              ; Swap start/end
+        ldx     #.sizeof(MGTK::Point)-1 ; Swap start/end
 :       ldy     pt1,x
         lda     pt2,x
         sta     pt1,x
@@ -3033,7 +2997,9 @@ swap_start_end:
         dex
         bpl     :-
 
-L57BF:  ldx     current_penwidth
+        ;; y1 < y2
+y_ordered:
+        ldx     current_penwidth
         dex
         stx     $A2
         lda     current_penheight
@@ -3042,21 +3008,35 @@ L57BF:  ldx     current_penwidth
         sta     $A1
         sta     $A3
 
+        ;; Compare x1 and x2
         lda     x1
         ldx     x1+1
         cpx     x2+1
-        bmi     L57E9
-        bne     L57E1
+        bmi     construct_poly  ; x1 < x2
+        bne     L57E1           ; x1 > x2
         cmp     x2
-        bcc     L57E9
-        jeq     DrawLine
+        bcc     construct_poly  ; x1 < x2
+        bne     L57E1           ; x1 > x2
+        jmp     DrawLine        ; x1 == x2, so shortcut
 
 L57E1:  lda     $A1
         ldx     $A2
         sta     $A2
         stx     $A1
 
-L57E9:  ldy     #5                ; do 6 points
+        ;; Construct a hexagon representing the stroked line:
+        ;; 0 +---+ 5
+        ;;   |    \
+        ;; 1 +     \
+        ;;    \     \
+        ;;     \     \
+        ;;      \     \
+        ;;       \     + 4
+        ;;        \    |
+        ;;       2 +---+ 3
+
+construct_poly:
+        ldy     #5                ; do 6 points
 loop:   sty     loop_ctr
         ldx     pt_offsets,y      ; offset into the pt1,pt2 structure
         ldy     #3
@@ -3388,7 +3368,7 @@ loop:   sty     pos
 
         tya
         pha                     ; A = clipping flags
-        jsr     ShieldCursorImpl
+        jsr     ShieldCursorInternal
         pla                     ; A = clipping flags
 
         ror     a
@@ -3469,7 +3449,7 @@ text_clip_ndbm:
         jsr     do_draw
         sta     LOWSCR
 
-        jsr     UnshieldCursorImpl
+        jsr     UnshieldCursorInternal
 
 text_clipped:
         jmp     maybe_unstash_low_zp
@@ -4154,7 +4134,7 @@ cursor_hotspot_y:  .byte   $00
 cursor_savebits:
         .res    3*MGTK::cursor_height           ; Saved 3 screen bytes per row.
 
-        kCursorDrawDataSize = 3
+        kCursorDrawDataSize = 3 ; col, y1, y2 - not clamped
 cursor_restore_data:
         .res    kCursorDrawDataSize             ; Saved values of `cursor_col`..`cursor_y2`.
 cursor_draw_data:
@@ -5262,24 +5242,12 @@ params_addr_save:
 stack_ptr_save:
         .byte   0
 
-
-.proc HideCursorAndSaveParams
-        jsr     HideCursorImpl
-        FALL_THROUGH_TO SaveParamsAndStack
-.endproc ; HideCursorAndSaveParams
-
 .proc SaveParamsAndStack
         copy16  params_addr, params_addr_save
         copy8   stack_ptr_stash, stack_ptr_save
         lsr     preserve_zp_flag
         rts
 .endproc ; SaveParamsAndStack
-
-
-.proc ShowCursorAndRestoreParams
-        jsr     ShowCursorImpl
-        FALL_THROUGH_TO RestoreParamsAndStack
-.endproc ; ShowCursorAndRestoreParams
 
 .proc RestoreParamsAndStack
         ;; Note that `FindWindowImpl` has an optimized copy of this
@@ -5921,14 +5889,9 @@ name       .addr
 
 .proc GetMenuItem
         stx     menu_item_index
-        lda     #.sizeof(MGTK::MenuItem)
-        clc
-    DO
-        dex
-        BREAK_IF NEG
-        adc     #.sizeof(MGTK::MenuItem)
-    WHILE NOT ZERO
 
+        lda     menu_item_offset_table,x
+        clc
         adc     curmenu::menu_items
         sta     menu_item_ptr
         lda     curmenu::menu_items+1
@@ -5939,8 +5902,13 @@ name       .addr
     DO
         copy8   (menu_item_ptr),y, curmenuitem,y
     WHILE dey : POS
-
         rts
+
+menu_item_offset_table:
+        .repeat MGTK::max_menu_items, i
+        .byte   (i + 1) * .sizeof(MGTK::MenuItem)
+        .endrepeat
+
 .endproc ; GetMenuItem
 
 .proc PutMenuItem
@@ -6033,7 +6001,7 @@ draw_menu:
         sta     savebehind_usage+1
 
         jsr     GetMenuCount    ; into menu_count
-        jsr     HideCursorAndSaveParams ; restored by call below
+        jsr     SaveParamsAndStack ; restored by call below
         jsr     SetStandardPort
 
         CALL    FillAndFrameRect, AX=#menu_bar_rect
@@ -6147,7 +6115,7 @@ filler: ldx     menu_item_index
         ldx     menu_index
     WHILE inx : X <> menu_count
 
-        jsr     ShowCursorAndRestoreParams
+        jsr     RestoreParamsAndStack
         sec
         lda     savebehind_size
         sbc     savebehind_usage
@@ -6697,11 +6665,10 @@ close_menu:
         lda     cur_hilited_menu_item
         jeq     HideMenu        ; unhilite menu bar item
 
-        jsr     HideCursorImpl  ; leaves menu bar item alone
         ldx     menu_index
         jsr     GetMenu
         jsr     SetStandardPort
-        jmp     RestoreMenuSavebehind ; calls `ShowCursorImpl`
+        jmp     RestoreMenuSavebehind
 
         ;; --------------------------------------------------
 
@@ -6877,6 +6844,7 @@ last_cursor_pos:
         savebehind_mapwidth := $90
 
 
+;;; Output: X = top
 .proc SetUpMenuSavebehind
         lda     curmenuinfo::x_min+1
         ldx     curmenuinfo::x_min
@@ -6908,6 +6876,7 @@ last_cursor_pos:
         rts
 .endproc ; SetUpMenuSavebehind
 
+;;; Output: X = top
 .proc SetUpRectSavebehind
         rect := $92
 
@@ -6931,6 +6900,7 @@ last_cursor_pos:
         RETURN  X=rect+MGTK::Rect::y1
 .endproc ; SetUpRectSavebehind
 
+;;; Input: X = row
 .proc SavebehindGetVidaddr
         lda     hires_table_lo,x
         clc
@@ -6949,54 +6919,21 @@ last_cursor_pos:
         FALL_THROUGH_TO DoSavebehind
 .endproc ; SaveScreenRectImpl
 
+;;; Input: X = top
 .proc DoSavebehind
-loop:   jsr     SavebehindGetVidaddr
-        sta     HISCR
-        jsr     row
-        sta     LOWSCR
-        jsr     row
-
-        inx
-        cpx     savebehind_bottom
-        bcc     loop
-        beq     loop
-
-        rts
-
-row:    ldy     savebehind_mapwidth
-:       lda     (savebehind_vid_addr),y
-        sta     (savebehind_buf_addr),y
-        dey
-        bpl     :-
-        FALL_THROUGH_TO SavebehindNextLine
+        FALL_THROUGH_TO DoSaveRestore, A=#savebehind_vid_addr, Y=#savebehind_buf_addr
 .endproc ; DoSavebehind
 
-.proc SavebehindNextLine
-        lda     savebehind_buf_addr
-        sec                     ; note: extra +1
-        adc     savebehind_mapwidth
-        sta     savebehind_buf_addr
-        bcc     :+
-        inc     savebehind_buf_addr+1
-:       rts
-.endproc ; SavebehindNextLine
+;;; Input: A = src ptr address, Y = dst ptr address, X = top
+.proc DoSaveRestore
+        sta     src_ptr_address
+        sty     dst_ptr_address
 
-.proc RestoreMenuSavebehind
-        jsr     SetUpMenuSavebehind
-        jsr     RestoreSavebehind
-        jmp     ShowCursorImpl
-.endproc ; RestoreMenuSavebehind
-
-.proc RestoreScreenRectImpl
-        jsr     SetUpRectSavebehind
-        FALL_THROUGH_TO RestoreSavebehind
-.endproc ; RestoreScreenRectImpl
-
-.proc RestoreSavebehind
+        jsr     SavebehindShieldCursor ; returns X unchanged
 loop:   jsr     SavebehindGetVidaddr
+
         sta     HISCR
         jsr     row
-
         sta     LOWSCR
         jsr     row
 
@@ -7004,15 +6941,123 @@ loop:   jsr     SavebehindGetVidaddr
         cpx     savebehind_bottom
         bcc     loop            ; TODO: `BLE` ?
         beq     loop
-        rts
+
+        TAIL_CALL SavebehindUnshieldCursor
 
 row:    ldy     savebehind_mapwidth
     DO
-        lda     (savebehind_buf_addr),y
-        sta     (savebehind_vid_addr),y
+        src_ptr_address := *+1
+        lda     (SELF_MODIFIED_BYTE),y
+        dst_ptr_address := *+1
+        sta     (SELF_MODIFIED_BYTE),y
     WHILE dey : POS
-        bmi     SavebehindNextLine ; always
+
+        lda     savebehind_buf_addr
+        sec                     ; note: extra +1
+        adc     savebehind_mapwidth
+        sta     savebehind_buf_addr
+        bcc     :+
+        inc     savebehind_buf_addr+1
+:       rts
+.endproc ; DoSaveRestore
+
+.proc RestoreMenuSavebehind
+        jsr     SetUpMenuSavebehind
+        jmp     RestoreSavebehind
+.endproc ; RestoreMenuSavebehind
+
+.proc RestoreScreenRectImpl
+        jsr     SetUpRectSavebehind
+        FALL_THROUGH_TO RestoreSavebehind
+.endproc ; RestoreScreenRectImpl
+
+;;; Input: X = top
+.proc RestoreSavebehind
+        TAIL_CALL DoSaveRestore, A=#savebehind_buf_addr, Y=#savebehind_vid_addr
 .endproc ; RestoreSavebehind
+
+;;; Input: X = top
+;;; Output: X unchanged
+.proc SavebehindShieldCursor
+        ;; Same logic as `ShieldCursorImpl`
+        dec     cursor_shield_count
+        bit     cursor_count
+        RTS_IF NS
+
+        txa                     ; A = top
+        pha                     ; need to return X = top
+
+        ;; Values used to restore cursor (note: not clamped!)
+        cursor_col := cursor_restore_data+0
+        cursor_y1  := cursor_restore_data+1
+        cursor_y2  := cursor_restore_data+2
+
+        ;; --------------------------------------------------
+        ;; Y tests
+
+        ;; top row of rect > bottom byte of cursor?
+        cmp     cursor_y2
+        beq     :+
+        bcs     outside
+
+        ;; bottom row of rect < top row of cursor?
+        lda     cursor_y1
+    IF A >= #192
+        ;; Underflow via hotspot, so clamp
+        lda     #0
+    END_IF
+        cmp     savebehind_bottom
+        bcs     outside
+:
+
+        ;; --------------------------------------------------
+        ;; X tests
+
+        cursor_b1 := $80
+        cursor_b2 := $81
+
+        ;; Determine cursor columns
+        lda     cursor_col
+        sta     cursor_b1
+        pha
+        clc
+        adc     #2              ; cursor save/restore is 3 bytes wide
+        sta     cursor_b2
+        pla
+    IF NEG
+        inc     cursor_b1       ; min of 0
+    END_IF
+
+        ;; left byte of rect > right byte of cursor?
+        lda     savebehind_left_bytes
+        cmp     cursor_b2
+        beq     inside
+        bcs     outside
+
+        ;; right byte of rect < left byte of cursor?
+        clc
+        adc     savebehind_mapwidth
+        cmp     cursor_b1
+        bcc     outside
+
+inside:
+        SET_BIT7_FLAG cursor_shielded_flag
+
+        ;; "Save Behind" logic and `RestoreCursorBackground` both use
+        ;; $82...$89 so preserve them.
+        PUSH_BYTES 8, $82
+        jsr     HideCursorImpl
+        POP_BYTES 8, $82
+
+outside:
+        pla
+        tax                     ; return X = top
+
+        rts
+.endproc ; SavebehindShieldCursor
+
+;;; `UnshieldCursorImpl` does everything we need
+SavebehindUnshieldCursor := UnshieldCursorImpl
 
 .proc HideOrShowMenuImpl
 dmrts:  rts
@@ -7030,20 +7075,21 @@ show_menu:
         sta     find_menu_id
         jsr     FindMenuById
         jsr     HiliteMenu
-        jsr     HideCursorImpl  ; before save/restore
 
         plp
-        bcc     RestoreMenuSavebehind ; calls `ShowCursorImpl`
+        jcc     RestoreMenuSavebehind
 
         jsr     SetUpMenuSavebehind
         jsr     DoSavebehind
-        jsr     ShowCursorImpl  ; after save
 
         jsr     SetStandardPort
 
         CALL    FillAndFrameRect, AX=#menu_hittest_rect
         inc16   menu_fill_rect+MGTK::Rect::x1
         dec16   menu_fill_rect+MGTK::Rect::x2
+
+        ;; Used for both filler and dimming
+        MGTK_CALL MGTK::SetPattern, checkerboard_pattern
 
         jsr     GetMenuAndMenuItem
 
@@ -7093,7 +7139,7 @@ loop:   jsr     GetMenuItem
       END_IF
 
         CALL    DrawText, AX=#mark_text
-        jsr     GetMenuAndMenuItem ; restore state
+        CALL    GetMenuItem, X=menu_item_index ; restore state
     END_IF
 
         ;; ----------------------------------------
@@ -7102,7 +7148,7 @@ loop:   jsr     GetMenuItem
         jsr     MovetoMenuitem
 
         CALL    DrawText, AX=curmenuitem::name
-        jsr     GetMenuAndMenuItem ; restore state
+        CALL    GetMenuItem, X=menu_item_index ; restore state
 
         ;; ----------------------------------------
         ;; Shortcut
@@ -7148,8 +7194,7 @@ offset:
         jsr     SetPenloc::set_x
 
         CALL    DrawText, AX=#shortcut_text
-        jsr     GetMenuAndMenuItem ; restore state
-
+        CALL    GetMenuItem, X=menu_item_index ; restore state
 no_shortcut:
 
         ;; ----------------------------------------
@@ -7168,6 +7213,9 @@ next:
         inx
         cpx     menu_item_count
         jne     loop
+
+        MGTK_CALL MGTK::SetPattern, standard_port::pattern
+
         rts
 .endproc ; HideOrShowMenuImpl
 HideMenu := HideOrShowMenuImpl::hide_menu
@@ -7183,16 +7231,17 @@ ShowMenu := HideOrShowMenuImpl::show_menu
 .endproc ; MovetoMenuitem
 
 .proc DimMenuItem
-        MGTK_CALL MGTK::SetPattern, checkerboard_pattern
-
         lda     #MGTK::penOR
-ep2:    jsr     SetFillMode
+        FALL_THROUGH_TO PaintMenuFillRect
+.endproc ; DimMenuItem
+
+;;; Input: A = fill mode
+.proc PaintMenuFillRect
+        jsr     SetFillMode
 
         MGTK_CALL MGTK::PaintRect, menu_fill_rect
-        MGTK_CALL MGTK::SetPattern, standard_port::pattern
-
-        jmp     SetFillModeXOR
-.endproc ; DimMenuItem
+        rts
+.endproc ; PaintMenuRect
 
 .proc DrawFiller
         ldy     sysfont_height
@@ -7204,10 +7253,9 @@ ep2:    jsr     SetFillMode
         sta     menu_fill_rect+MGTK::Rect::y1
         sta     menu_fill_rect+MGTK::Rect::y2
 
-        MGTK_CALL MGTK::SetPattern, checkerboard_pattern
-
         lda     #MGTK::pencopy
-        beq     DimMenuItem::ep2 ; always
+        ASSERT_EQUALS MGTK::pencopy, 0
+        beq     PaintMenuFillRect ; always
 .endproc ; DrawFiller
 
 .proc UnhiliteCurMenuItem
@@ -7225,9 +7273,9 @@ hmrts:  rts
         ldy     menu_item_y_table,x
         sty     menu_fill_rect+MGTK::Rect::y2
 
-        jsr     SetFillModeXOR
-        MGTK_CALL MGTK::PaintRect, menu_fill_rect
-        rts
+        lda     #MGTK::penXOR
+        ASSERT_NOT_EQUALS MGTK::penXOR, 0
+        bne     PaintMenuFillRect ; always
 .endproc ; HiliteMenuItem
 
 ;;; ============================================================
@@ -7802,8 +7850,7 @@ stripes_pattern_alt := *+1
 ;;; Also sets `top` and `bottom` using "go away" rect
 .proc SetStripesPattern
         jsr     GetWinGoAwayRect
-        copy16  winrect::y1, top
-        copy16  winrect::y2, bottom
+        jsr     SetTopAndBottomFromWinRect
 
         lda     winrect::y1
         ror
@@ -7815,6 +7862,11 @@ stripes_pattern_alt := *+1
         rts
 .endproc ; SetStripesPattern
 
+.proc SetTopAndBottomFromWinRect
+        copy16  winrect::y1, top
+        copy16  winrect::y2, bottom
+        rts
+.endproc ; SetTopAndBottomFromWinRect
 
 .proc DrawOrEraseWinFrameImpl
 
@@ -7923,6 +7975,8 @@ no_goaway:
 
         ;; --------------------------------------------------
         ;; Draw stripes to right of title
+
+        jsr     SetTopAndBottomFromWinRect
 
         ;; Use stashed right edge of title text, with padding, as `left`
         add16   winrect::x2, #kTitleXInset, left
@@ -8250,7 +8304,7 @@ do_select_win:
         pha
         lda     window+1
         pha
-        jsr     HideCursorAndSaveParams ; restored by call below
+        jsr     SaveParamsAndStack ; restored by call below
         jsr     SetDesktopPort
 
         jsr     TopWindow
@@ -8268,7 +8322,7 @@ do_select_win:
 
         jsr     SetDesktopPort
         jsr     DrawWindow
-        jmp     ShowCursorAndRestoreParams
+        jmp     RestoreParamsAndStack
 .endproc ; SelectWindowImpl
 
 do_select_win   := SelectWindowImpl::do_select_win
@@ -8315,7 +8369,7 @@ update_port:
         bne     win
 
         ;; Desktop
-        jsr     HideCursorAndSaveParams ; restored via code below and `EndUpdateImpl`
+        jsr     SaveParamsAndStack ; restored via code below
         jsr     SetDesktopPort
         MGTK_CALL MGTK::SetPortBits, set_port_params
         copy16  active_port, previous_port
@@ -8331,7 +8385,7 @@ win:    jsr     WindowByIdOrExit
         inc     matched_target
     END_IF
 
-        jsr     HideCursorAndSaveParams ; restored via code below and `EndUpdateImpl`
+        jsr     SaveParamsAndStack ; restored via code below
         jsr     SetDesktopPort
         lda     matched_target
     IF ZERO
@@ -8369,8 +8423,6 @@ err_obscured:
 ;;; 1 byte of params, copied to $82
 
 .proc EndUpdateImpl
-        jsr     ShowCursorImpl
-
         ldax    previous_port
         stax    active_port
         jmp     SetAndPreparePort
@@ -8604,7 +8656,7 @@ drag_or_grow:
         bpl     :+
         jsr     KbdWinDragOrGrow
 
-:       jsr     HideCursorAndSaveParams ; Restored by `EraseWindow` or in `canceled`
+:       jsr     SaveParamsAndStack ; restored by `EraseWindow` or in `canceled`
         jsr     WinframeToSetPort
 
         jsr     SetFillModeXOR
@@ -8615,7 +8667,6 @@ loop:   jsr     GetWindow
 
         jsr     GetWinFrameRect
         jsr     FrameWinRect
-        jsr     ShowCursorImpl
 
 no_change:
         jsr     GetAndReturnEvent
@@ -8634,7 +8685,7 @@ no_change:
         bpl     :-
 
 canceled:
-        jsr     ShowCursorAndRestoreParams
+        jsr     RestoreParamsAndStack
         lda     #0
 return_moved:
         ldy     #params::moved - params
@@ -8647,7 +8698,6 @@ changed:
         lda     current_winport - MGTK::Winfo::port,y
         sta     (window),y
     WHILE iny : Y <> #MGTK::Winfo::port + .sizeof(MGTK::MapInfo)
-        jsr     HideCursorImpl
 
         lda     current_winfo::id
         jsr     EraseWindow
@@ -8658,7 +8708,6 @@ dragging:
         jsr     CheckIfChanged
         beq     no_change
 
-        jsr     HideCursorImpl
         jsr     FrameWinRect
         jmp     loop
 .endproc ; DragWindowImpl
@@ -8782,7 +8831,7 @@ DragWindowImpl_drag_or_grow := DragWindowImpl::drag_or_grow
 .proc CloseWindowImpl
         jsr     WindowByIdOrExit
 
-        jsr     HideCursorAndSaveParams ; restored by `EraseWindow` or explicitly below
+        jsr     SaveParamsAndStack ; restored by `EraseWindow` or explicitly below
 
         jsr     WinframeToSetPort
         php                     ; Save C=1 if valid port
@@ -8807,7 +8856,7 @@ DragWindowImpl_drag_or_grow := DragWindowImpl::drag_or_grow
         jsr     SetDesktopPort
         jsr     DrawWindowPreserveContent
       END_IF
-        jmp     ShowCursorAndRestoreParams
+        jmp     RestoreParamsAndStack
     END_IF
 
         lda     #0
@@ -8868,7 +8917,7 @@ matched_target:
         MGTK_CALL MGTK::SetPattern, desktop_pattern
         MGTK_CALL MGTK::PaintRect, set_port_maprect
 
-        jsr     ShowCursorAndRestoreParams
+        jsr     RestoreParamsAndStack
 
         php
         sei
@@ -9088,7 +9137,7 @@ toggle: eor     params::activate
         RTS_IF A = (window),y   ; no-op if no change
         sta     (window),y
 
-        jsr     SaveParamsAndStack
+        jsr     SaveParamsAndStack ; restored by call below
         CALL    DrawOrEraseScrollbar, A=params::activate
         jmp     RestoreParamsAndStack
 .endproc ; ActivateCtlImpl
@@ -10677,7 +10726,7 @@ rect       .tag MGTK::Rect
 .proc RedrawDeskTopImpl
         COPY_STRUCT desktop_mapinfo, set_port_params
 
-        jsr     HideCursorAndSaveParams ; restored by `EraseWindow`
+        jsr     SaveParamsAndStack ; restored by `EraseWindow`
 
         lda     #0              ; window to erase (none)
         jmp     EraseWindow
@@ -10928,6 +10977,16 @@ finish:
 
 ;;; Scrambles: $80/$81
 
+;;; For internal uses that should be no-ops if explicitly shielded.
+.proc ShieldCursorInternal
+        ;; No-op if explicitly shielded
+        bit     cursor_shield_count
+        RTS_IF NS
+        ;; Flag to allow `UnshieldCursorInternal` to proceed
+        dec     cursor_internal_shield_count
+        FALL_THROUGH_TO ShieldCursorImpl
+.endproc ; ShieldCursorInternal
+
 .proc ShieldCursorImpl
         dec     cursor_shield_count
 
@@ -10940,38 +10999,27 @@ finish:
         ;; Convert to rect offset by current port
         jsr     OffsetRect
 
-        ;; Keep in sync with algorithms in `PreDrawCursor`
-        ;; TODO: Factor out common code.
+        ;; Values used to restore cursor (note: not clamped!)
+        cursor_col := cursor_restore_data+0
+        cursor_y1  := cursor_restore_data+1
+        cursor_y2  := cursor_restore_data+2
 
         ;; --------------------------------------------------
         ;; Y tests
-
-        cursor_y1 := $80
-        cursor_y2 := $81
-
-        ;; Determine cursor rows
-        lda     cursor_pos::ycoord
-        sec
-        sbc     cursor_hotspot_y
-        pha                     ; A = y1 unclamped
-     IF CC
-        lda     #0              ; clamp on underflow
-     END_IF
-        sta     cursor_y1
-        pla                     ; A = y1 unclamped
-        clc
-        adc     #MGTK::cursor_height-1
-        sta     cursor_y2
 
         ;; top row of rect > bottom byte of cursor?
         lda     cursor_y2
         cmp     top
         bcc     outside
 
-        ;; bottom row or rect < top row of cursor?
-        lda     bottom
-        cmp     cursor_y1
-        bcc     outside
+        ;; bottom row of rect < top row of cursor?
+        lda     cursor_y1
+    IF A >= #192
+        ;; Underflow via hotspot, so clamp
+        lda     #0
+    END_IF
+        cmp     bottom
+        bcs     outside
 
         ;; --------------------------------------------------
         ;; X tests
@@ -10980,19 +11028,7 @@ finish:
         cursor_b2 := $81
 
         ;; Determine cursor columns
-        lda     cursor_pos::xcoord
-        sec
-        sbc     cursor_hotspot_x
-        tax
-        lda     cursor_pos::xcoord+1
-        sbc     #0
-    IF NEG
-        lda     #$FF            ; this is what cursor logic uses
-        bmi     store           ; always
-    END_IF
-        ;; "else"
-        jsr     DivMod7
-store:
+        lda     cursor_col
         sta     cursor_b1
         pha
         clc
@@ -11034,6 +11070,15 @@ outside:
 ret:    rts
 .endproc ; ShieldCursorImpl
 
+.proc UnshieldCursorInternal
+        ;; No-op unless `ShieldCursorInternal` proceeded
+        bit     cursor_internal_shield_count
+        RTS_IF NC
+        ;; Clear flag for the next time.
+        inc     cursor_internal_shield_count
+        FALL_THROUGH_TO UnshieldCursorImpl
+.endproc ; UnshieldCursorInternal
+
 .proc UnshieldCursorImpl
         ret := ShieldCursorImpl::ret
 
@@ -11055,6 +11100,13 @@ cursor_shielded_flag:
 ;;; non-zero then cursor should not be auto-hidden around draws.
 ;;; NOTE: negative, so can be tested with `BIT`
 cursor_shield_count:
+        .byte   0
+
+;;; Set when `ShieldCursorInternal` called, if it doesn't no-op.
+;;; Cleared by a subsequent call to `UnshieldCursorInternal`,
+;;; which is a no-op unless it was set.
+;;; NOTE: negative, so can be tested with `BIT`
+cursor_internal_shield_count:
         .byte   0
 
 ;;; ============================================================
