@@ -996,7 +996,6 @@ prev_selected_icon:
 
 PARAM_BLOCK, $10
 window_id       .byte    ; 0 = desktop, assumed to be active otherwise
-delta           .tag    MGTK::Point
 initial_pos     .tag    MGTK::Point
 last_pos        .tag    MGTK::Point
 END_PARAM_BLOCK
@@ -1074,9 +1073,8 @@ event_loop:
         ;; Process all icons in window
         ldx     #0              ; X = index
       DO
-       IF X = cached_window_icon_count
-        jmp     CachedIconsWindowToScreen
-       END_IF
+       IF X = cached_window_icon_count THEN \
+        TAIL_CALL CachedIconsWindowToScreen
 
         txa
         pha                     ; A = index
@@ -1116,33 +1114,20 @@ event_loop:
     END_IF
 
         ;; --------------------------------------------------
-        ;; Check movement threshold
-    IF u8 window_id <> #::kDesktopWindowId
-        jsr     _CoordsScreenToWindow
-    END_IF
+        ;; Was the drag an actual move?
 
-        ldx     #2              ; loop over dimensions
+        IF u8 window_id <> #::kDesktopWindowId THEN \
+          CALL _CoordsScreenToWindow
+
+        ldx     #.sizeof(MGTK::Point)-1
     DO
-        sub16   event_params::coords,x, last_pos,x, delta,x
-
-        lda     delta+1,x
-      IF NEG
-        lda     delta,x         ; negate
-        eor     #$FF
-        sta     delta,x
-        inc     delta,x
-      END_IF
-
-        ;; TODO: Experiment with making this lower.
-        kDragBoundThreshold = 5
-
-        IF u8 delta,x >= #kDragBoundThreshold GOTO beyond
-
-    WHILE dex : dex : POS       ; next dimension
+        IF u8 event_params::coords,x <> last_pos+MGTK::Point::xcoord,x \
+          GOTO moved
+    WHILE dex : POS
         jmp     event_loop
 
-        ;; Beyond threshold; erase rect
-beyond:
+        ;; Moved; erase rect
+moved:
         jsr     FrameTmpRect
 
         COPY_STRUCT event_params::coords, last_pos
