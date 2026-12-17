@@ -11658,6 +11658,9 @@ retry:  jsr     GetSrcFileInfo
 next:   inc     icon_index
     FOREVER
 
+        copy8   #0, operation_dst_path
+        RETURN  A=result_flag
+
 result_flag:                    ; bit7
         .byte   0
 volume_flag:                    ; bit7
