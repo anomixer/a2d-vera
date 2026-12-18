@@ -20,7 +20,7 @@ local machine = manager.machine
 
 local mouse
 local auxram
-local auxram_text_base
+local auxram_text_base = 0x400
 
 -- Defaults (Apple IIe, Apple IIc)
 local keyboard = {
@@ -97,8 +97,6 @@ if machine.system.name:match("^apple2e")
     local dev = get_device("^:aux:");
     if dev.tag == ':aux:std80' then
       auxram_text_base = 0
-    else
-      auxram_text_base = 0x400
     end
     auxram = emu.item(dev.items["0/m_ram"])
   end
@@ -543,6 +541,10 @@ end
 function apple2.ControlOAReset()
   press("Open Apple")
   apple2.ControlReset()
+  -- TODO: Determine why we need extra time. Maybe ADB is slow?
+  if machine.system.name:match("^apple2gs") then
+    emu.wait(10/60)
+  end
   release("Open Apple")
 end
 
@@ -929,8 +931,8 @@ local ssw_definitions = {
   { "SETINTCXROM"    , ".E.G",  0xC007 },        -- (W) Bank in internal ROM in $C100-$CFFF  (IIe/IIgs)
   { "ALTZPOFF"       , ".ECG",  0xC008 },        -- (W) Use main zero page/stack/LC
   { "ALTZPON"        , ".ECG",  0xC009 },        -- (W) Use aux zero page/stack/LC
-  { "SETINTC3ROM"    , ".E.G",  0xC006 },        -- (W) ROM in Slot 3                        (IIe/IIgs)
-  { "SETSLOTC3ROM"   , ".E.G",  0xC007 },        -- (W) ROM in Aux Slot                      (IIe/IIgs)
+  { "SETINTC3ROM"    , ".E.G",  0xC00A },        -- (W) ROM in Slot 3                        (IIe/IIgs)
+  { "SETSLOTC3ROM"   , ".E.G",  0xC00B },        -- (W) ROM in Aux Slot                      (IIe/IIgs)
   { "CLR80VID"       , ".ECG",  0xC00C },        -- (W) Disable 80-column hardware
   { "SET80VID"       , ".ECG",  0xC00D },        -- (W) Enable 80-column hardware
   { "CLRALTCHAR"     , ".ECG",  0xC00E },        -- (W) Primary character set
