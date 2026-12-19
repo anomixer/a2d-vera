@@ -1428,9 +1428,6 @@ file_entry:  .tag    FileEntry
 ;;; Input: `src_file_info_params` (`file_type`, `aux_type`, `blocks_used`) and A,X = filename
 ;;; Output: A is IconType to use (for icons, open/preview, etc)
 
-;;; Copy/Paste of the logic from `src/desktop/main.s`
-;;; TODO: Dedupe this code. `lib/` entry? API?
-
 .proc _DetermineIconType
 PARAM_BLOCK, $06
         ptr_table    .addr      ; $06/$07

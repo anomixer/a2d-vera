@@ -68,7 +68,7 @@ ep_2:
         .local skip
 ep_set:
         sec
-        bcs     skip            ; TODO: Replace with: .byte $90 ; OPC_BCC
+        .byte $90               ; OPC_BCC
 ep_clear:
         clc
 skip:

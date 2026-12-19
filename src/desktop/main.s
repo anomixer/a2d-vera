@@ -4539,7 +4539,7 @@ make_visible:
         jsr     IsShiftDown
         bmi     reverse
 
-        ;; TODO: Using this table as the source is a little odd.
+        ;; NOTE: Using this table as the source is a little odd.
         ;; Ideally would be doing send-front-to-back/bring-back-to-front
         ;; but maintaining order would be tricky.
 
@@ -7205,7 +7205,6 @@ file_entry_to_file_record_mapping_table:
         ldy     cached_window_id
         ASSERT_EQUALS ::kDesktopWindowId, 0
       IF NOT_ZERO
-        copy8   #0, cached_window_id ; TODO: Do we need to distinguish vs. desktop?
         copy8   #kWindowToDirIconFree, window_to_dir_icon_table-1,y
       END_IF
     END_IF
@@ -8591,11 +8590,7 @@ is_sp:  CALL    FindSmartportDispatchAddress, A=block_params::unit_num
       DO
         CALL    IsAlpha, A=dib_buffer+SPDIB::Device_Name,y
        IF ZS
-        lda     dib_buffer+SPDIB::Device_Name,y
-        IF A >= #'a' ; guarded by `kBuildSupportsLowercase`
-        ;; TODO: Rework this `BCS` inside `IF`
-        bcs     done_adjust_case  ; is lower case
-        END_IF
+        IF u8 dib_buffer+SPDIB::Device_Name,y >= #'a' GOTO done_adjust_case ; guarded by `kBuildSupportsLowercase`
        END_IF
       WHILE dey : POS
 

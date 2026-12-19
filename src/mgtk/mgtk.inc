@@ -950,7 +950,7 @@ ycoord: .word   AS_WORD{top}
 .macro DEFINE_MENU_SEPARATOR
         .byte   MGTK::MenuOpt::item_is_filler ; option byte
         .byte   0                       ; mark_char
-        .byte   19                      ; char1 - Ctrl+S for separator ???
+        .byte   0                       ; char1
         .byte   0                       ; char2
         .addr   0                       ; item_str_pointer
 .endmacro

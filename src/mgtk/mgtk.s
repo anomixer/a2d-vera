@@ -439,7 +439,7 @@ param_lengths:
         PARAM_DEFN  0, $00                ; $3A CloseAll
         PARAM_DEFN  1, $82                ; $3B GetWinPtr
         PARAM_DEFN  3, $82                ; $3C GetWinPort
-        PARAM_DEFN  2, $82                ; $3D SetWinPort
+        PARAM_DEFN  2, $82                ; $3D SetWinPort - BUG: should be 3, not 2!
         PARAM_DEFN  1, $82                ; $3E BeginUpdate
         PARAM_DEFN  1, $82                ; $3F EndUpdate
         PARAM_DEFN  4, current_penloc     ; $40 FindWindow
@@ -3851,8 +3851,8 @@ poly_maxima_xh_table:
 
 .proc InitGrafImpl
 
-        lda     #$71            ; %0001 lo nibble = HiRes, Page 1, Full, Graphics
-        sta     $82             ; (why is high nibble 7 ???)
+        lda     #%00000001 ; %0001 lo nibble = HiRes, Page 1, Full, Graphics
+        sta     $82
         jsr     SetSwitchesImpl
 
         ;; Initialize port
@@ -3898,7 +3898,7 @@ loop:   lsr     params::switches ; shift low bit into carry
         tay                     ; y = table[x] * 2 + carry
         bcs     store
 
-        lda     $C000,y         ; why load vs. store ???
+        lda     $C000,y         ; display softswitches are R/W
         bcc     :+
 
 store:  sta     $C000,y
@@ -4038,13 +4038,12 @@ stash:
     WHILE dey : POS
         rts
 
-.params version
-major:  .byte   1               ; 1.1.0
+.params version                 ; 1.1.0A1
+major:  .byte   1
 minor:  .byte   1
 patch:  .byte   0
 status: .byte   'A'             ; A = Alpha, B = Beta, F = Final
-release:.byte   1               ; ???
-        .byte   0               ; ???
+release:.byte   1
 .endparams
 .endproc ; VersionImpl
 
@@ -7221,13 +7220,14 @@ next:
 HideMenu := HideOrShowMenuImpl::hide_menu
 ShowMenu := HideOrShowMenuImpl::show_menu
 
+;;; Input: A = horizontal offset
 .proc MovetoMenuitem
         ldx     menu_item_index
-        ldy     menu_item_y_table+1,x ; ???
+        ldy     menu_item_y_table+1,x
         dey
         ldx     curmenuinfo::x_min+1
         addax8  curmenuinfo::x_min
-        jmp     SetPenloc
+        jmp     SetPenloc       ; A,X = x coord, Y = y coord
 .endproc ; MovetoMenuitem
 
 .proc DimMenuItem
@@ -7496,7 +7496,7 @@ options    .byte
 title      .addr
 hscroll    .byte
 vscroll    .byte
-hthumbmax  .byte
+mousehthumbmax  .byte
 hthumbpos  .byte
 vthumbmax  .byte
 vthumbpos  .byte
@@ -8516,14 +8516,9 @@ win_port  .addr
 ;;; SetWinPort
 
 ;;; 2 bytes of params, copied to $82
-
-        ;; This updates win grafport from params ???
-        ;; The math is weird; $82 is the window id so
-        ;; how does ($82),y do anything useful - is
-        ;; this buggy ???
-
-        ;; It seems like it's trying to update a fraction
-        ;; of the drawing port (from `pattern` to `font`)
+;;; BUG: Per APDA documentation, should be 3 bytes at $82:
+;;; .byte window_id (at $82)
+;;; .addr a_grafport (at $83/$84)
 
 .proc SetWinPortImpl
         ptr := window
@@ -8532,10 +8527,10 @@ win_port  .addr
         add16_8 ptr, #MGTK::Winfo::port
 
         ldy     #.sizeof(MGTK::GrafPort)-1
-loop:   lda     ($82),y
+loop:   lda     ($82),y         ; BUG: Should be $83
         sta     (ptr),y
         dey
-        cpy     #$10
+        cpy     #MGTK::GrafPort::pattern ; BUG: Should be pattern-1
         bcs     loop
         rts
 .endproc ; SetWinPortImpl
@@ -10538,7 +10533,8 @@ ret:    rts
 
 ;;; 2 bytes of params, copied to $82
 ;;; byte 1 controls x clamp, 2 controls y clamp
-;;; clamp is to fractions of screen (0 = full, 1 = 1/2, 2 = 1/4, 3 = 1/8) (why???)
+;;; clamp is to fractions of screen (0 = full, 1 = 1/2, 2 = 1/4, 3 = 1/8)
+;;; coordinates read from the mouse are then scaled by 2^clamp before use
 
 .proc ScaleMouseImpl
         PARAM_BLOCK params, $82

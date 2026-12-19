@@ -141,12 +141,8 @@ col_loop:
         jsr     COut            ; And actually print
 
         ;; Done all pixels across?
-        ;; TODO: use `ecmp16` here
-        lda     x_coord
-    IF A = #<(kScreenWidth-1)
-        ucmp8   x_coord+1, #>(kScreenWidth-1)
-        beq     done
-    END_IF
+        IF u16 x_coord = #kScreenWidth-1 \
+          GOTO done
 
         ;; Next pixel to the right
         asl     mask

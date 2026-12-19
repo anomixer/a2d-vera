@@ -1026,11 +1026,15 @@ Returns `Error::window_obscured` if the content area of the window is completely
 #### SetWinPort ($3D)
 Update port of window
 
+> NOTE: The implementation does not match the parameters given below and may potentially be buggy. As it is not used in the original MouseDesk/Apple II DeskTop code it is unclear when this issue may have been introduced.
+
 Parameters:
 ```
 .byte       window_id
 .addr       port            GrafPort to copy from
 ```
+
+> The 1985 APDA documentation states "`SetWinPort` updates any changed attributes of the grafport without affecting the viewport."
 
 #### BeginUpdate ($3E)
 Respond to update event for desktop/window

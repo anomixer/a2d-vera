@@ -398,8 +398,6 @@ next:
         pla
     WHILE dec device_index : POS
 
-        ;; TODO: This was previously set in `CreateTrashIcon` - not needed here?
-        copy8   #kDesktopWindowId, cached_window_id
         jsr     main::StoreCachedWindowIconList
 
         jmp     end_of_scope

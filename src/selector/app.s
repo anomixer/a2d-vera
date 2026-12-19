@@ -361,13 +361,14 @@ check_key:
 
         entry_ptr := $06
 
-        ;; TODO: See if we can skip this and just `InvokeEntry`
         stax    entry_ptr
         ldy     #kSelectorEntryFlagsOffset
         lda     (entry_ptr),y
     IF A <> #kSelectorEntryCopyNever
         jsr     GetCopiedToRAMCardFlag
         beq     done_keys       ; no RAMCard, skip
+        ;; TODO: For consistency, if no RAMCard we should run anyway
+
         CALL    GetEntryCopiedToRAMCardFlag, X=invoke_index
         bpl     done_keys       ; wasn't copied!
     END_IF

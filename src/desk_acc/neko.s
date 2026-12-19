@@ -27,14 +27,14 @@
 ;;;          | DHR         | | DHR         |
 ;;;  $2000   +-------------+ +-------------+
 ;;;          |             | |             |
-;;;          | IO Buffer   | | scratch     |
-;;;  $1C00   +-------------+ +-------------+
+;;;          | IO Buffer   | |             |
+;;;  $1C00   +-------------+ |             |
 ;;;          |             | |             |
 ;;;          |             | |             |
 ;;;          |             | |             |
-;;;          |             | |             |
-;;;          |             | |             |
-;;;          | stub        | | DA          |
+;;;          |             | | Resources   |
+;;;          |             | | Frames      |
+;;;          | DA          | | LZSA code   |
 ;;;   $800   +-------------+ +-------------+
 ;;;          :             : :             :
 ;;;
@@ -921,12 +921,6 @@ cur_frame:                      ; NekoFrame::XXX
         ;; Draw frame
         ldy     cur_frame       ; A,X are trashed by macro
         JSR_TO_AUX aux::DrawFrame
-
-.ifdef SLOW_EMULATORS
-        ;; Experimental - slows emulators like Virtual II
-        sta     SPKR
-        sta     SPKR
-.endif
     END_IF
         rts
 .endproc ; DrawCurrentFrame
