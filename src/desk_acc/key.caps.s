@@ -645,7 +645,8 @@ last_char:
 
 .proc HandleClose
         MGTK_CALL MGTK::TrackGoAway, trackgoaway_params
-        RTS_IF u8 trackgoaway_params::clicked = #MGTK::goaway_canceled
+        IF u8 trackgoaway_params::clicked = #MGTK::goaway_canceled \
+          RETURN
         jmp     Exit
 .endproc ; HandleClose
 
@@ -657,8 +658,7 @@ last_char:
         copy16  event_params::ycoord, dragwindow_params::dragy
         MGTK_CALL MGTK::DragWindow, dragwindow_params
 
-        lda     dragwindow_params::moved
-    IF NS
+    IF bit dragwindow_params::moved : NS
         ;; Draw DeskTop's windows and icons.
         JSR_TO_MAIN JUMP_TABLE_CLEAR_UPDATES
 

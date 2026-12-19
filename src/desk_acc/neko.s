@@ -451,7 +451,8 @@ ep_size := * - ep_start
 .proc HandleClose
         JUMP_TABLE_MGTK_CALL MGTK::TrackGoAway, aux::trackgoaway_params
         jsr     CopyEventDataToMain
-        IF u8 trackgoaway_params::clicked <> #MGTK::goaway_canceled GOTO Exit
+        IF u8 trackgoaway_params::clicked <> #MGTK::goaway_canceled \
+          GOTO Exit
         rts
 .endproc ; HandleClose
 
@@ -462,14 +463,14 @@ ep_size := * - ep_start
         jsr     CopyEventDataToAux
         JUMP_TABLE_MGTK_CALL MGTK::DragWindow, aux::dragwindow_params
 common: jsr     CopyEventDataToMain
-        lda     dragwindow_params::moved
-        bpl     finish
 
+    IF bit dragwindow_params::moved : NS
         ;; Draw DeskTop's windows and icons
         jsr     JUMP_TABLE_CLEAR_UPDATES
 
         ;; Draw DA's window
         jsr     DrawWindow
+    END_IF
 
 finish: rts
 .endproc ; HandleDrag

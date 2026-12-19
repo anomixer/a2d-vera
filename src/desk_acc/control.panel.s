@@ -602,7 +602,8 @@ shortcut_table_addr_hi:
 
 .proc HandleClose
         MGTK_CALL MGTK::TrackGoAway, trackgoaway_params
-        IF u8 trackgoaway_params::clicked <> #MGTK::goaway_canceled JUMP Exit
+        IF u8 trackgoaway_params::clicked <> #MGTK::goaway_canceled \
+          JUMP Exit
         rts
 .endproc ; HandleClose
 

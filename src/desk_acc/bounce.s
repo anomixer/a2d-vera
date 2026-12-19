@@ -249,7 +249,8 @@ object_deltas:
 
 .proc HandleClose
         MGTK_CALL MGTK::TrackGoAway, trackgoaway_params
-        IF u8 trackgoaway_params::clicked <> #0 GOTO Exit
+        IF u8 trackgoaway_params::clicked <> #MGTK::goaway_canceled \
+          GOTO Exit
         rts
 .endproc ; HandleClose
 
@@ -259,7 +260,7 @@ object_deltas:
         copy8   #kDAWindowId, dragwindow_params::window_id
         MGTK_CALL MGTK::DragWindow, dragwindow_params
 common:
-    IF lda dragwindow_params::moved : NS
+    IF bit dragwindow_params::moved : NS
         ;; Draw DeskTop's windows and icons
         JSR_TO_MAIN JUMP_TABLE_CLEAR_UPDATES
 
