@@ -72,7 +72,7 @@ test.Step(
   function()
     local drive = s6d1
     desktop.InvokePath("/A2.DESKTOP/APPLE.MENU/CONTROL.PANELS/CONTROL.PANEL")
-    a2d.OAShortcut("9") -- caret blink speed
+    a2d.OAShortcut("0") -- caret blink speed
 
     local current = drive.filename
     drive:unload()
@@ -97,11 +97,15 @@ test.Step(
   function()
     desktop.InvokePath("/A2.DESKTOP/APPLE.MENU/CONTROL.PANELS/CONTROL.PANEL")
     apple2.MoveMouse(apple2.SCREEN_WIDTH/2, apple2.SCREEN_HEIGHT/2)
-    a2d.OAShortcut("2", {no_wait=true})
+    a2d.OAShortcut("3", {no_wait=true})
     -- NOTE: Mouse shouldn't move at all, but POSMOUSE in emulators is sketch
+    a2dtest.MultiSnap(30, "verify mouse cursor doesn't move significantly")
+    a2d.OAShortcut("2", {no_wait=true})
     a2dtest.MultiSnap(30, "verify mouse cursor doesn't move significantly")
     a2d.OAShortcut("3", {no_wait=true})
     a2dtest.MultiSnap(30, "verify mouse cursor doesn't move significantly")
-    a2d.OAShortcut("2", {no_wait=true})
+    a2d.OAShortcut("4", {no_wait=true})
+    a2dtest.MultiSnap(30, "verify mouse cursor doesn't move significantly")
+    a2d.OAShortcut("3", {no_wait=true})
     a2dtest.MultiSnap(30, "verify mouse cursor doesn't move significantly")
 end)

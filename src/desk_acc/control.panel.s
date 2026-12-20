@@ -285,9 +285,9 @@ arrows_table:
         DEFINE_BUTTON dblclick_button2, kDAWindowId,,, kDblClickX + 130, kDblClickY + 25, BTK::kRadioButtonWidth
         DEFINE_BUTTON dblclick_button3, kDAWindowId,,, kDblClickX +  85, kDblClickY + 25, BTK::kRadioButtonWidth
 
-        DEFINE_LABEL dblclick_shortcut1, .sprintf("(%c4)", ::kGlyphOpenApple), kDblClickX +  85, kDblClickY + 22, kLabelManualAlignment
-        DEFINE_LABEL dblclick_shortcut2, .sprintf("(%c5)", ::kGlyphOpenApple), kDblClickX + 130, kDblClickY + 22, kLabelManualAlignment
-        DEFINE_LABEL dblclick_shortcut3, .sprintf("(%c6)", ::kGlyphOpenApple), kDblClickX + 175, kDblClickY + 22, kLabelManualAlignment
+        DEFINE_LABEL dblclick_shortcut1, .sprintf("(%c5)", ::kGlyphOpenApple), kDblClickX +  85, kDblClickY + 22, kLabelManualAlignment
+        DEFINE_LABEL dblclick_shortcut2, .sprintf("(%c6)", ::kGlyphOpenApple), kDblClickX + 130, kDblClickY + 22, kLabelManualAlignment
+        DEFINE_LABEL dblclick_shortcut3, .sprintf("(%c7)", ::kGlyphOpenApple), kDblClickX + 175, kDblClickY + 22, kLabelManualAlignment
 
 dblclick_bitmap:
         PIXELS  "..........................##.........................."
@@ -354,8 +354,9 @@ kMouseTrackingWidth = 202 - kMouseTrackingX*2 - 10
 
         DEFINE_LABEL mouse_tracking, res_string_label_mouse_tracking, kMouseTrackingX + kMouseTrackingWidth/2, kMouseTrackingY + 45, kLabelCentered
 
-        DEFINE_BUTTON tracking_slow_button, kDAWindowId, res_string_label_slow, res_string_shortcut_apple_2, kMouseTrackingX + 84, kMouseTrackingY + 8, 80
-        DEFINE_BUTTON tracking_fast_button, kDAWindowId, res_string_label_fast, res_string_shortcut_apple_3, kMouseTrackingX + 84, kMouseTrackingY + 21, 80
+        DEFINE_BUTTON tracking_slow_button, kDAWindowId, res_string_label_slow, res_string_shortcut_apple_2, kMouseTrackingX + 84, kMouseTrackingY +  4, 80
+        DEFINE_BUTTON tracking_norm_button, kDAWindowId, " "                  , res_string_shortcut_apple_3, kMouseTrackingX + 84, kMouseTrackingY + 14, 80
+        DEFINE_BUTTON tracking_fast_button, kDAWindowId, res_string_label_fast, res_string_shortcut_apple_4, kMouseTrackingX + 84, kMouseTrackingY + 24, 80
 
 .params mouse_tracking_params
         DEFINE_POINT viewloc, kMouseTrackingX + 5, kMouseTrackingY
@@ -420,9 +421,9 @@ caret_blink_selection:
         DEFINE_LABEL caret_blink_slow, res_string_label_slow, kCaretBlinkDisplayX + 95, kCaretBlinkDisplayY + 34, kLabelManualAlignment
         DEFINE_LABEL caret_blink_fast, res_string_label_fast, kCaretBlinkDisplayX + 194, kCaretBlinkDisplayY + 34, kLabelManualAlignment
 
-        DEFINE_LABEL caret_blink_button1_shortcut, .sprintf("(%c7)", ::kGlyphOpenApple), kCaretBlinkDisplayX + 100, kCaretBlinkDisplayY + 45, kLabelManualAlignment
-        DEFINE_LABEL caret_blink_button2_shortcut, .sprintf("(%c8)", ::kGlyphOpenApple), kCaretBlinkDisplayX + 144, kCaretBlinkDisplayY + 45, kLabelManualAlignment
-        DEFINE_LABEL caret_blink_button3_shortcut, .sprintf("(%c9)", ::kGlyphOpenApple), kCaretBlinkDisplayX + 189, kCaretBlinkDisplayY + 45, kLabelManualAlignment
+        DEFINE_LABEL caret_blink_button1_shortcut, .sprintf("(%c8)", ::kGlyphOpenApple), kCaretBlinkDisplayX + 100, kCaretBlinkDisplayY + 45, kLabelManualAlignment
+        DEFINE_LABEL caret_blink_button2_shortcut, .sprintf("(%c9)", ::kGlyphOpenApple), kCaretBlinkDisplayX + 144, kCaretBlinkDisplayY + 45, kLabelManualAlignment
+        DEFINE_LABEL caret_blink_button3_shortcut, .sprintf("(%c0)", ::kGlyphOpenApple), kCaretBlinkDisplayX + 189, kCaretBlinkDisplayY + 45, kLabelManualAlignment
 
         DEFINE_BUTTON caret_blink_button1, kDAWindowId,,, kCaretBlinkDisplayX + 116, kCaretBlinkDisplayY + 16, BTK::kRadioButtonWidth
         DEFINE_BUTTON caret_blink_button2, kDAWindowId,,, kCaretBlinkDisplayX + 136, kCaretBlinkDisplayY + 16, BTK::kRadioButtonWidth
@@ -550,9 +551,9 @@ caret_blink_caret_bitmap:
         jsr     ToUpperCase
         IF A = #kShortcutCloseWindow GOTO Exit
 
-      IF A BETWEEN #'1', #'9'
+      IF A BETWEEN #'0', #'9'
         sec
-        sbc     #'1'
+        sbc     #'0'
         tax
         copylohi shortcut_table_addr_lo,x, shortcut_table_addr_hi,x, addr
         lda     shortcut_table_values,x
@@ -575,11 +576,15 @@ caret_blink_caret_bitmap:
         rts
 
 shortcut_table_values:
-        .byte   0, 0, 1, 3, 2, 1, 1, 2, 3
+        .byte   3               ; blink - fast
+        .byte   0               ; desktop - color/mono toggle
+        .byte   DeskTopSettings::kMouseTrackingSlower, DeskTopSettings::kMouseTrackingNormal, DeskTopSettings::kMouseTrackingFaster
+        .byte   3, 2, 1         ; double-click - slow, mid, fast
+        .byte   1, 2            ; blink - slow, mid
 shortcut_table_addr_lo:
-        .byte   <HandleRGBClick, <HandleTrackingClick, <HandleTrackingClick, <HandleDblclickClick, <HandleDblclickClick, <HandleDblclickClick, <HandleCaretBlinkClick, <HandleCaretBlinkClick, <HandleCaretBlinkClick
+        .byte   <HandleCaretBlinkClick, <HandleRGBClick, <HandleTrackingClick, <HandleTrackingClick, <HandleTrackingClick, <HandleDblclickClick, <HandleDblclickClick, <HandleDblclickClick, <HandleCaretBlinkClick, <HandleCaretBlinkClick
 shortcut_table_addr_hi:
-        .byte   >HandleRGBClick, >HandleTrackingClick, >HandleTrackingClick, >HandleDblclickClick, >HandleDblclickClick, >HandleDblclickClick, >HandleCaretBlinkClick, >HandleCaretBlinkClick, >HandleCaretBlinkClick
+        .byte   >HandleCaretBlinkClick, >HandleRGBClick, >HandleTrackingClick, >HandleTrackingClick, >HandleTrackingClick, >HandleDblclickClick, >HandleDblclickClick, >HandleDblclickClick, >HandleCaretBlinkClick, >HandleCaretBlinkClick
 
 
 .endproc ; HandleKey
@@ -676,12 +681,17 @@ shortcut_table_addr_hi:
 
         MGTK_CALL MGTK::InRect, tracking_slow_button::rect
     IF NOT_ZERO
-        TAIL_CALL HandleTrackingClick, A=#0
+        TAIL_CALL HandleTrackingClick, A=#DeskTopSettings::kMouseTrackingSlower
+    END_IF
+
+        MGTK_CALL MGTK::InRect, tracking_norm_button::rect
+    IF NOT_ZERO
+        TAIL_CALL HandleTrackingClick, A=#DeskTopSettings::kMouseTrackingNormal
     END_IF
 
         MGTK_CALL MGTK::InRect, tracking_fast_button::rect
     IF NOT_ZERO
-        TAIL_CALL HandleTrackingClick, A=#1
+        TAIL_CALL HandleTrackingClick, A=#DeskTopSettings::kMouseTrackingFaster
     END_IF
 
         ;; ----------------------------------------
@@ -887,14 +897,18 @@ dblclick_speed: .word   0
         ;; --------------------------------------------------
         ;; Update MGTK
 
+        ;; Defaults
         copy8   #1, scalemouse_params::x_exponent
         copy8   #0, scalemouse_params::y_exponent
 
-        ;; Doubled if option selected
+        ;; Doubled/halved depending on option selected
         pla
-    IF NOT_ZERO
+    IF A = #DeskTopSettings::kMouseTrackingFaster
         inc     scalemouse_params::x_exponent
         inc     scalemouse_params::y_exponent
+    ELSE_IF A = #DeskTopSettings::kMouseTrackingSlower
+        dec     scalemouse_params::x_exponent
+        dec     scalemouse_params::y_exponent
     END_IF
 
         ;; Also doubled if a IIc
@@ -1052,6 +1066,7 @@ notpencopy:     .byte   MGTK::notpencopy
         MGTK_CALL MGTK::DrawStringCentered, mouse_tracking_label_str
 
         BTK_CALL BTK::RadioDraw, tracking_slow_button
+        BTK_CALL BTK::RadioDraw, tracking_norm_button
         BTK_CALL BTK::RadioDraw, tracking_fast_button
         jsr     UpdateTrackingButtons
 
@@ -1128,13 +1143,19 @@ arrow_num:
 
 .proc UpdateTrackingButtons
         CALL    ReadSetting, X=#DeskTopSettings::mouse_tracking
-        cmp     #0
+        cmp     #DeskTopSettings::kMouseTrackingSlower
         jsr     ZToButtonState
         sta     tracking_slow_button::state
         BTK_CALL BTK::RadioUpdate, tracking_slow_button
 
         CALL    ReadSetting, X=#DeskTopSettings::mouse_tracking
-        cmp     #1
+        cmp     #DeskTopSettings::kMouseTrackingNormal
+        jsr     ZToButtonState
+        sta     tracking_norm_button::state
+        BTK_CALL BTK::RadioUpdate, tracking_norm_button
+
+        CALL    ReadSetting, X=#DeskTopSettings::mouse_tracking
+        cmp     #DeskTopSettings::kMouseTrackingFaster
         jsr     ZToButtonState
         sta     tracking_fast_button::state
         BTK_CALL BTK::RadioUpdate, tracking_fast_button

@@ -231,8 +231,8 @@ AttachDriver    = $20           ; Install pointer driver; A=0 on success, $95 if
 ;;; .addr       mouse_state     (out) Address of mouse state (.word x, y; .byte status)
 
 ScaleMouse      = $21           ; Set mouse/screen scaling
-;;; .byte       x_exponent      x-scale factor for mouse, 0...3
-;;; .byte       y_exponent      y-scale factor for mouse, 0...3
+;;; .byte       x_exponent      x-scale factor for mouse, -1...3
+;;; .byte       y_exponent      y-scale factor for mouse, -1...3
 
 KeyboardMouse   = $22           ; Next operation will be performed by keyboard
 ;;; (no parameters)

@@ -713,9 +713,18 @@ Set mouse/screen scaling
 
 Parameters:
 ```
-.byte       x_exponent      x-scale factor for mouse, 0...3
-.byte       y_exponent      y-scale factor for mouse, 0...3
+.byte       x_exponent      x-scale factor for mouse, -1...3
+.byte       y_exponent      y-scale factor for mouse, -1...3
 ```
+
+0 is 1:1 scaling. One screen pixel of cursor movement per one "tick" of the mouse mechanism.
+
+Higher values make the cursor move faster: 1 is 2:1 scaling, 2 is 4:1 scaling, 3 is 8:1 scaling.
+
+Lower values make the cursor move slower: -1 (i.e. 255 or $FF) is 1:2 scaling.
+
+Because the double-hires graphics display has rectangular pixels, roughly twice as tall as wide, the default scaling for X is 2:1 and for Y is 1:1. That is, for 10 horizontal "ticks" of the mouse the cursor moves 20 pixels horizontally, and for 10 vertical "ticks" of the mouse the cursor moves 10 pixels horizontally, because these are approximately the same distance on the double-hires display.
+
 
 #### KeyboardMouse ($22)
 Next operation (`DragWindow` or `GrowWindow`) will be performed by keyboard

@@ -4115,8 +4115,14 @@ mouse_x:        .word   0
 mouse_y:        .word   0
 mouse_status:   .byte   0       ; bit 7 = is down, bit 6 = was down, still down
 
-mouse_scale_x:  .byte   $00
-mouse_scale_y:  .byte   $00
+;;; -1 = 1:2 i.e. READMOUSE value is divided by 2
+;;;  0 = 1:1 i.e. READMOUSE value is used as is
+;;;  1 = 2:1 i.e. READMOUSE value is multiplied by 2
+;;;  2 = 4:1 i.e. READMOUSE value is multiplied by 4
+;;;  3 = 8:1 i.e. READMOUSE value is multiplied by 8
+
+mouse_scale_x:  .byte   1
+mouse_scale_y:  .byte   0
 
 mouse_hooked_flag:              ; High bit set if mouse is "hooked", and calls
         .byte   0               ; bypassed; never appears to be set.
@@ -4753,8 +4759,8 @@ mouse_moved:
         jsr     FinishDrawCursor
 
 no_move:
+        rts
 .endproc ; MoveCursor
-rts4:   rts
 
 ;;; ============================================================
 
@@ -4769,11 +4775,16 @@ rts4:   rts
         sta     mouse_x+1
         lda     MOUSE_Y_LO->$C000,x
         sta     mouse_y
+        lda     MOUSE_Y_HI->$C000,x
+        sta     mouse_y+1
     END_IF
 
         ;; Scale X
         ldy     mouse_scale_x
-    IF NOT ZERO
+    IF NEG
+        lsr     mouse_x+1
+        ror     mouse_x
+    ELSE_IF NOT ZERO
       DO
         asl     mouse_x
         rol     mouse_x+1
@@ -4782,12 +4793,14 @@ rts4:   rts
 
         ;; Scale Y
         ldy     mouse_scale_y
-    IF NOT ZERO
-        lda     mouse_y
+    IF NEG
+        lsr     mouse_y+1
+        ror     mouse_y
+    ELSE_IF NOT ZERO
       DO
-        asl     a
+        ;; if scaling up, will have been clamped to < 256
+        asl     mouse_y
       WHILE dey : NOT ZERO
-        sta     mouse_y
     END_IF
 
     IF bit mouse_hooked_flag : NC
@@ -4825,8 +4838,8 @@ rts4:   rts
         bit     LCBANK1
     END_IF
 
-        rts
 .endproc ; CallMouseWithROMBankedIn
+rts4:   rts
 
 ;;; ============================================================
 
@@ -4951,11 +4964,6 @@ savesize        .word
         iny
         sta     menu_item_y_table,y
     WHILE Y < #MGTK::max_menu_items
-
-        ldx     #0
-        stx     mouse_scale_y
-        inx
-        stx     mouse_scale_x
 
         ;; --------------------------------------------------
         ;; With ROM banked in, determine mouse scaling and VBL
@@ -9914,26 +9922,36 @@ not_hooked:
         jmp     SetMousePos
 .endproc ; SetMousePosFromKbdMouse
 
-
+;;; Input: C=0 for Y, C=1 for X; A,Y = unscaled coord (i.e. DHR screen)
+;;; Output: A,Y = scaled coord (i.e. matches values set with `CLAMPMOUSE`)
 .proc ScaleMouseCoord
-        bcc     scale_y
         ldx     mouse_scale_x
-        bne     :+
-ret:    rts
-
-scale_y:
+    IF CC
         ldx     mouse_scale_y
-        beq     ret
+    END_IF
 
-:       pha
+        beq     ret
+        bmi     scale_up
+
+    DO
+        pha                     ; lsr16 AY
         tya
         lsr     a
         tay
         pla
         ror     a
-        dex
-        bne     :-
+    WHILE dex : NOT ZERO
         rts
+
+scale_up:
+        asl     a               ; asl16 AY
+        pha
+        tya
+        rol     a
+        tay
+        pla
+
+ret:    rts
 .endproc ; ScaleMouseCoord
 
 
@@ -10542,12 +10560,14 @@ set_clamps:
         bmi     end
 
         ldy     mouse_scale_x
+        iny
         lda     clamp_x_table_low,y
         ldx     clamp_x_table_high,y
         ldy     #CLAMP_X
         jsr     set_clamp
 
         ldy     mouse_scale_y
+        iny
         lda     clamp_y_table_low,y
         ldx     clamp_y_table_high,y
         ldy     #CLAMP_Y
@@ -10575,10 +10595,10 @@ set_clamp:
 
 end:    rts
 
-clamp_x_table_low:  .byte   <(kScreenWidth-1), <(kScreenWidth/2-1), <(kScreenWidth/4-1), <(kScreenWidth/8-1)
-clamp_x_table_high: .byte   >(kScreenWidth-1), >(kScreenWidth/2-1), >(kScreenWidth/4-1), >(kScreenWidth/8-1)
-clamp_y_table_low:  .byte   <(kScreenHeight-1), <(kScreenHeight/2-1), <(kScreenHeight/4-1), <(kScreenHeight/8-1)
-clamp_y_table_high: .byte   >(kScreenHeight-1), >(kScreenHeight/2-1), >(kScreenHeight/4-1), >(kScreenHeight/8-1)
+clamp_x_table_low:  .byte   <(kScreenWidth*2-1), <(kScreenWidth-1), <(kScreenWidth/2-1), <(kScreenWidth/4-1), <(kScreenWidth/8-1)
+clamp_x_table_high: .byte   >(kScreenWidth*2-1), >(kScreenWidth-1), >(kScreenWidth/2-1), >(kScreenWidth/4-1), >(kScreenWidth/8-1)
+clamp_y_table_low:  .byte   <(kScreenHeight*2-1), <(kScreenHeight-1), <(kScreenHeight/2-1), <(kScreenHeight/4-1), <(kScreenHeight/8-1)
+clamp_y_table_high: .byte   >(kScreenHeight*2-1), >(kScreenHeight-1), >(kScreenHeight/2-1), >(kScreenHeight/4-1), >(kScreenHeight/8-1)
 
 .endproc ; ScaleMouseImpl
 

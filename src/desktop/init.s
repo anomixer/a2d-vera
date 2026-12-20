@@ -280,11 +280,14 @@ done:
         ;; --------------------------------------------------
         ;; Cursor tracking
 
-        ;; Doubled if option selected
+        ;; Doubled/halved if option selected
         CALL    ReadSetting, X=#DeskTopSettings::mouse_tracking
-    IF NOT_ZERO
+    IF A = #DeskTopSettings::kMouseTrackingFaster
         inc     scalemouse_params::x_exponent
         inc     scalemouse_params::y_exponent
+    ELSE_IF A = #DeskTopSettings::kMouseTrackingSlower
+        dec     scalemouse_params::x_exponent
+        dec     scalemouse_params::y_exponent
     END_IF
 
         ;; Also doubled if a IIc
