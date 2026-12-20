@@ -4683,8 +4683,8 @@ done:
         jsr     RestoreCursorBackground
         dec     cursor_count
         plp
+        rts
 .endproc ; HideCursorImpl
-mrts:   rts
 
 ;;; ============================================================
 
@@ -4699,8 +4699,7 @@ cursor_throttle:
         lda     kbd_mouse_state
         bne     :+
         dec     cursor_throttle
-        lda     cursor_throttle
-        bpl     mrts
+        bpl     ret
         lda     #2
         sta     cursor_throttle
 :
@@ -4730,7 +4729,7 @@ cursor_throttle:
         bne     mouse_moved
         dex
         bpl     :-
-        bmi     no_move
+ret:    rts
 
         ;; --------------------------------------------------
 
@@ -4743,7 +4742,7 @@ mouse_moved:
         bpl     :-
 
         lda     cursor_count
-        bne     no_move
+        bne     ret
 
         ;; Pre-calculate the cursor coordinates, shifted bits and mask bytes
         jsr     PreDrawCursor
@@ -4756,10 +4755,7 @@ mouse_moved:
         ;; at the expense of size.
 
         jsr     RestoreCursorBackground
-        jsr     FinishDrawCursor
-
-no_move:
-        rts
+        jmp     FinishDrawCursor
 .endproc ; MoveCursor
 
 ;;; ============================================================
@@ -10613,15 +10609,13 @@ clamp_y_table_high: .byte   >(kScreenHeight*2-1), >(kScreenHeight-1), >(kScreenH
         txa
         and     #$7F
         beq     scan
-        jsr     CheckMouseInA
-        sta     no_mouse_flag
-        beq     found
-        RETURN  X=#0
+        ldx     #0
+        beq     check           ; always
 
         ;; Scan for mouse starting at slot 7
 scan:   ldx     #7
 loop:   txa
-        jsr     CheckMouseInA
+check:  jsr     CheckMouseInA
         sta     no_mouse_flag
         beq     found
         dex
