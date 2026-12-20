@@ -1899,17 +1899,15 @@ in_top: ldy     #0              ; clip flags
 
 .proc CheckRect
         ;; `right` >= `left` ?
-        sec
         lda     right
-        sbc     left
+        cmp     left
         lda     right+1
         sbc     left+1
         bmi     bad_rect
 
         ;; `bottom` >= `top` ?
-        sec
         lda     bottom
-        sbc     top
+        cmp     top
         lda     bottom+1
         sbc     top+1
         bmi     bad_rect
@@ -2361,8 +2359,7 @@ vloop:  sty     $A9              ; starting from next vertex, search ahead
         beq     vloop
 
 :       ldx     $AB              ; find y difference with current vertex
-        sec
-        sbc     poly_yl_buffer,x
+        cmp     poly_yl_buffer,x
         lda     temp_yh
         sbc     poly_yh_buffer,x
         bmi     y_less
@@ -6051,8 +6048,7 @@ got_shortcut_adjust:
         bcc     :+
         inc     temp+1
 :
-        sec
-        sbc     max_width
+        cmp     max_width
         lda     temp+1
         sbc     max_width+1
        IF POS
@@ -6115,9 +6111,8 @@ filler: ldx     menu_item_index
     WHILE inx : X <> menu_count
 
         jsr     RestoreParamsAndStack
-        sec
         lda     savebehind_size
-        sbc     savebehind_usage
+        cmp     savebehind_usage
         lda     savebehind_size+1
         sbc     savebehind_usage+1
     IF NEG
@@ -8749,9 +8744,8 @@ grow:   CLEAR_BIT7_FLAG grew_flag
 loop:   add16   current_winport::maprect + MGTK::Rect::x2,x, drag_delta,x, current_winport::maprect + MGTK::Rect::x2,x
         sub16   current_winport::maprect + MGTK::Rect::x2,x, current_winport::maprect + MGTK::Rect::x1,x, win_width
 
-        ;;sec
         lda     win_width
-        sbc     content::minwidth,x
+        cmp     content::minwidth,x
         lda     win_width+1
         sbc     content::minwidth+1,x
         bpl     :+
@@ -8759,9 +8753,8 @@ loop:   add16   current_winport::maprect + MGTK::Rect::x2,x, drag_delta,x, curre
         add16   content::minwidth,x, current_winport::maprect + MGTK::Rect::x1,x, current_winport::maprect + MGTK::Rect::x2,x
         bcc     set_grew        ; always
 
-:       sec
-        lda     content::maxwidth,x
-        sbc     win_width
+:       lda     content::maxwidth,x
+        cmp     win_width
         lda     content::maxwidth+1,x
         sbc     win_width+1
         bpl     next
@@ -10215,16 +10208,14 @@ kMinKbdDragPosRight = 8
         cpx     #4
         bcc     :-
 
-        sec
         lda     #<(kScreenWidth-1)
-        sbc     drag_initialpos::xcoord
+        cmp     drag_initialpos::xcoord
         lda     #>(kScreenWidth-1)
         sbc     drag_initialpos::xcoord+1
         bmi     no_grow
 
-        sec
         lda     #<(kScreenHeight-1)
-        sbc     drag_initialpos::ycoord
+        cmp     drag_initialpos::ycoord
         lda     #>(kScreenHeight-1)
         sbc     drag_initialpos::ycoord+1
         bmi     no_grow
@@ -10337,9 +10328,8 @@ pos:    jmp     PositionKbdMouse
     END_IF
 
         ;; Positive offset - if beyond screen, clamp to max
-        sec
         lda     kbd_mouse_x
-        sbc     #<(kScreenWidth-1)
+        cmp     #<(kScreenWidth-1)
         lda     kbd_mouse_x+1
         sbc     #>(kScreenWidth-1)
 
@@ -10472,7 +10462,7 @@ slip:
 
         ;; If we're not at the screen edge, then we're good for now.
         lda     kbd_mouse_x
-        sbc     #<(kScreenWidth-1)
+        cmp     #<(kScreenWidth-1)
         lda     kbd_mouse_x+1
         sbc     #>(kScreenWidth-1)
         beq     is_max
