@@ -20,7 +20,12 @@ kScreenHeight   = 192
         ;; $A8          - Menu count
 
         ;; $A9-$AA      - Address of current winfo
-        ;; $AB-...      - Copy of first 12 bytes of current winfo
+        ;; $AB-$B6      - Copy of above's first 12 bytes (`current_winfo`)
+        ;; $B7-$C6      - Copy of above's viewport (`current_winport`)
+
+        ;; $C7-$CE      - winrect (various uses)
+
+        ;; $CF          - unused???
 
         ;; $D0-$F3      - Current GrafPort
         ;;  $D0-$DF      - portmap
@@ -166,7 +171,7 @@ autohide_cursor_flag:
 ;;; ============================================================
 ;;; Routines can jmp here to exit with A set
 
-exit_with_a:
+.proc ExitWithCode
         pha
         jsr     Dispatch::cleanup
         pla
@@ -174,13 +179,7 @@ exit_with_a:
         txs
         ldy     #$FF
         rts
-
-        ;; Macro for exit_with_a
-
-.macro EXIT_CALL arg
-        lda     #arg
-        jmp     exit_with_a
-.endmacro
+.endproc
 
 ;;; ============================================================
 ;;; Copy port params (36 bytes) to/from active port addr
@@ -857,9 +856,9 @@ hires_table_hi:
         clipped_left         := $9B        ; number of bits clipped off left side
         clipped_top          := $9D        ; number of bits clipped off top side
 
+        fixed_div_quotient   := $9F        ; fixed 16.16 format
         fixed_div_dividend   := $A1        ; parameters used by FixedDiv proc
         fixed_div_divisor    := $A3
-        fixed_div_quotient   := $9F        ; fixed 16.16 format
 
         ;; Text page usage (main/aux)
         pattern_buffer  := $0400        ; buffer for currently selected pattern (page-aligned)
@@ -1591,6 +1590,9 @@ expand:
         dex
         bpl     :-
 
+        ;; --------------------------------------------------
+        ;; Expand the pattern
+
         lda     #<pattern_buffer
         sta     bits_addr
 
@@ -1668,28 +1670,38 @@ expanded_pattern:
 ;;; 8 bytes of params, copied to $9F
 
 .proc FrameRectImpl
-        left   := $9F
-        top    := $A1
-        right  := $A3
-        bottom := $A5
+PARAM_BLOCK params, $9F
+left   .word
+top    .word
+right  .word
+bottom .word
+END_PARAM_BLOCK
 
-        ldy     #3
-rloop:  COPY_BYTES 8, left, left_masks_table
+        ldy     #3              ; # edges - 1
+    DO
+        ;; `DrawLine` uses `left`/`top`/`right`/`bottom`, inflated by pen size
+
+        COPY_STRUCT MGTK::Rect, params, left
+
         ldx     rect_sides,y
-        lda     left,x
+        lda     params::left,x
         pha
-        lda     $A0,x
+        lda     params::left+1,x
+
         ldx     rect_coords,y
-        sta     $93,x
+        sta     left+1,x
         pla
-        sta     left_masks_table,x
+        sta     left,x
+
         sty     frect_ctr
         jsr     DrawLine
 frect_ctr := * + 1
         ldy     #0
-        dey
-        bpl     rloop
-        COPY_BYTES 4, left, current_penloc
+
+     WHILE dey : POS
+
+        ;; Leaves top-left of rect as pen pos
+        COPY_STRUCT MGTK::Point, params::left, current_penloc
 .endproc ; FrameRectImpl
 prts:   rts
 
@@ -1781,7 +1793,7 @@ DoPaint:
         cmp     bottom
         bcc     :+
         bne     fail
-:       EXIT_CALL MGTK::inrect_inside           ; success!
+:       TAIL_CALL ExitWithCode, A=#MGTK::inrect_inside           ; success!
 
 fail:   rts
 .endproc ; InRectImpl
@@ -1899,22 +1911,17 @@ in_top: ldy     #0              ; clip flags
 
 .proc CheckRect
         ;; `right` >= `left` ?
-        lda     right
-        cmp     left
-        lda     right+1
-        sbc     left+1
+        ucmp16  right, left
         bmi     bad_rect
 
         ;; `bottom` >= `top` ?
-        lda     bottom
-        cmp     top
-        lda     bottom+1
-        sbc     top+1
+        ucmp16  bottom, top
         bmi     bad_rect
+
         rts
 
 bad_rect:
-        EXIT_CALL MGTK::Error::empty_object
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::empty_object
 .endproc ; CheckRect
 
 
@@ -2121,8 +2128,8 @@ shift_bits_table:
         .byte   >shift_1_main,>shift_2_main,>shift_3_main
         .byte   >shift_4_main,>shift_5_main,>shift_6_main
 
-        vertex_limit     := $B3
-        vertices_count   := $B4
+        vertex_limit     := $B3       ; just the count
+        vertices_count   := $B4       ; count (low bits) | more polys flag (bit7)
         poly_oper        := $BA       ; positive = paint; negative = test
         start_index      := $AE
 
@@ -2130,6 +2137,7 @@ shift_bits_table:
         kPolyOperTest    := $80
 
 
+;;; Input: A = `vertices_count`
 .proc LoadPoly
         point_index      := $82
         low_point        := $A7
@@ -2252,19 +2260,20 @@ set_low_point:
 
 .proc NextPoly
         lda     vertices_count
-        bpl     orts
-        asl     a
+        bpl     orts            ; high bit clear = no more polys
+        asl     a               ; `params_addr` += .sizeof(Point) * `vertices_count`
         asl     a
         adc     params_addr
         sta     params_addr
-        bcc     ora_2_param_bytes
+        bcc     :+
         inc     params_addr+1
-        FALL_THROUGH_TO ora_2_param_bytes
+:
+        FALL_THROUGH_TO PrepPoly
 .endproc ; NextPoly
 
-        ;; ORAs together first two bytes at (params_addr) and stores
-        ;; in $B4, then advances params_addr
-ora_2_param_bytes:
+;;; Combine poly's `count` and `last` into `vertices_count`, advance
+;;; pointer to start of vertices.
+.proc PrepPoly
         ldy     #0
         lda     (params_addr),y
         iny
@@ -2273,6 +2282,8 @@ ora_2_param_bytes:
         inc16   params_addr
         inc16   params_addr
         ldy     #$80
+        FALL_THROUGH_TO orts
+.endproc ; PrepPoly
 orts:   rts
 
 ;;; ============================================================
@@ -2299,7 +2310,7 @@ InPolyImpl:
 entry2: sta     poly_oper
         ldx     #0
         stx     num_maxima
-        jsr     ora_2_param_bytes
+        jsr     PrepPoly
 
 loop:   jsr     LoadPoly
         bcs     ProcessPoly
@@ -2310,7 +2321,7 @@ next:   jsr     NextPoly
         jmp     FillPolys
 
 bad_poly:
-        EXIT_CALL MGTK::Error::bad_object
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::bad_object
 .endproc ; PaintPolyImpl
 
 
@@ -2801,38 +2812,37 @@ fixed_div2 := FixedDiv::entry2
 ;;; FramePoly
 
 .proc FramePolyImpl
-        lda     #0
-        sta     poly_oper
-        jsr     ora_2_param_bytes
+        copy8   #0, poly_oper
+        jsr     PrepPoly
 
-        ptr := $B7
+        loop_counter           := $B5
+        stashed_vertices_count := $B6
+        vertex_ptr             := $B7
+
         draw_line_params := $92
 
 poly_loop:
-        copy16  params_addr, ptr
+        copy16  params_addr, vertex_ptr
 
-        lda     vertices_count             ; ORAd param bytes
-        sta     $B6
+        lda     vertices_count             ; count | last flag
+        sta     stashed_vertices_count
         ldx     #0
         jsr     LoadPoly
         bcc     next
 
-        lda     $B3
-        sta     $B5             ; loop counter
+        lda     vertex_limit
+        sta     loop_counter
 
         ;; Loop for drawing
         ldy     #0
 loop:   ldx     #0
-        dec     $B5
+        dec     loop_counter
         beq     endloop
         sty     $B9
 
-:       lda     (ptr),y
-        sta     draw_line_params,x
-        iny
-        inx
-        cpx     #8
-        bne     :-
+    DO
+        copy8   (vertex_ptr),y, draw_line_params,x
+    WHILE iny : inx : X <> #.sizeof(MGTK::Point)*2
         jsr     DRAW_LINE_ABS_IMPL_do_draw_line
 
         lda     $B9
@@ -2844,29 +2854,27 @@ loop:   ldx     #0
 
 endloop:
         ;; Draw from last point back to start
-:       lda     (ptr),y
-        sta     draw_line_params,x
-        iny
-        inx
-        cpx     #4
-        bne     :-
+    DO
+        copy8   (vertex_ptr),y, draw_line_params,x
+    WHILE iny : inx : X <> #.sizeof(MGTK::Point)
+
         ldy     #3
-:       lda     (ptr),y
+    DO
+        lda     (vertex_ptr),y
         sta     draw_line_params+4,y
         sta     current_penloc,y
-        dey
-        bpl     :-
+    WHILE dey : POS
         jsr     DRAW_LINE_ABS_IMPL_do_draw_line
 
-        ;; Handle multiple segments, e.g. when drawing outlines for multi icons?
-
-next:   ldx     #1
-:       lda     ptr,x
-        sta     $80,x
-        lda     $B5,x
-        sta     $B3,x
-        dex
-        bpl     :-
+        ;; Next poly
+next:
+        ;; ???
+        ldx     #1
+    DO
+        copy8   vertex_ptr,x, params_addr,x ; pointer to next
+        copy8   $B5,x, $B3,x                ; restore `vertex_limit` and `vertices_count`
+        ;; ... from `loop_counter` ??? and `stashed_vertices_count`
+    WHILE dex : POS
 
         jsr     NextPoly        ; Advance to next polygon in list
         bmi     poly_loop
@@ -2884,24 +2892,14 @@ next:   ldx     #1
 
         ldax    xdelta
         jsr     AdjustXPos
-        lda     ydelta
-        clc
-        adc     current_penloc_y
-        sta     current_penloc_y
-        lda     ydelta+1
-        adc     current_penloc_y+1
-        sta     current_penloc_y+1
+
+        add16   ydelta, current_penloc_y, current_penloc_y
         rts
 .endproc ; MoveImpl
 
         ;; Adjust current_penloc_x by (X,A)
 .proc AdjustXPos
-        clc
-        adc     current_penloc_x
-        sta     current_penloc_x
-        txa
-        adc     current_penloc_x+1
-        sta     current_penloc_x+1
+        addax   current_penloc_x
         rts
 .endproc ; AdjustXPos
 
@@ -3157,7 +3155,7 @@ loop:   sta     glyph_row_lo,y
         bne     loop
         rts
 
-end:    EXIT_CALL MGTK::Error::font_too_big
+end:    TAIL_CALL ExitWithCode, A=#MGTK::Error::font_too_big
 .endproc ; SetFontImpl
 
 glyph_row_lo:
@@ -5021,7 +5019,7 @@ savesize        .word
         bpl     found_mouse
         txa
     IF ZERO
-        EXIT_CALL MGTK::Error::no_mouse
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::no_mouse
     END_IF
 
         lda     slot_num
@@ -5029,7 +5027,7 @@ savesize        .word
         beq     found_mouse
         cpx     slot_num
         beq     found_mouse
-        EXIT_CALL $91
+        TAIL_CALL ExitWithCode, A=#$91
 
 found_mouse:
         stx     slot_num
@@ -5111,7 +5109,7 @@ irq_on:
 irts:   rts
 
 irq_err:
-        EXIT_CALL MGTK::Error::invalid_irq_setting
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::invalid_irq_setting
 .endproc ; SetIRQMode
 
 .proc SetOpSys
@@ -5120,7 +5118,7 @@ irq_err:
         lsr
         beq     is_pascal
 
-        EXIT_CALL MGTK::Error::invalid_op_sys
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::invalid_op_sys
 
 is_prodos:
         lda     #$80
@@ -5200,7 +5198,7 @@ clear_after_events_hook:
         rts
 
 invalid_hook:
-        EXIT_CALL MGTK::Error::invalid_hook
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::invalid_hook
 .endproc ; SetUserHookImpl
 
 
@@ -5332,7 +5330,7 @@ mouse_state  .word
         jmp     store_xa_at_y
     END_IF
 
-        EXIT_CALL MGTK::Error::desktop_already_initialized
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::desktop_already_initialized
 .endproc ; AttachDriverImpl
 
 ;;; ============================================================
@@ -5437,7 +5435,7 @@ no_room:
         lda     #MGTK::Error::event_queue_full
 error_return:
         plp
-        jmp     exit_with_a
+        jmp     ExitWithCode
 .endproc ; PostEventImpl
 
 
@@ -5483,7 +5481,7 @@ modifiers  := * + 3
 .proc CheckEventsImpl
         bit     use_interrupts
         bpl     irq_entry
-        EXIT_CALL MGTK::Error::irq_in_use
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::irq_in_use
 
 irq_entry:
         sec                     ; called from interrupt handler
@@ -6120,7 +6118,7 @@ filler: ldx     menu_item_index
         lda     savebehind_size+1
         sbc     savebehind_usage+1
     IF NEG
-        EXIT_CALL MGTK::Error::insufficient_savebehind_area
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::insufficient_savebehind_area
     END_IF
 
         rts
@@ -6154,7 +6152,7 @@ filler: ldx     menu_item_index
 .proc FindMenuByIdOrFail
         jsr     FindMenuById
     IF ZERO
-        EXIT_CALL MGTK::Error::menu_not_found
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::menu_not_found
     END_IF
         rts
 .endproc ; FindMenuByIdOrFail
@@ -6365,7 +6363,7 @@ found:
         jsr     FindMenuByIdOrFail
         jsr     FindMenuItem
         RTS_IF X <> #0
-        EXIT_CALL MGTK::Error::menu_item_not_found
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::menu_item_not_found
 .endproc ; FindMenuItemOrFail
 
 
@@ -7503,8 +7501,7 @@ status     .byte
 reserved   .byte
         END_PARAM_BLOCK
 
-
-        ;; First 16 bytes of win's grafport only
+        ;; First 16 bytes (viewport) of win's grafport only
         PARAM_BLOCK current_winport, $B7
 viewloc    .tag MGTK::Point
 mapbits    .addr
@@ -7550,12 +7547,12 @@ get_from_ax:
         stax    window
 
         ldy     #11             ; copy first 12 bytes of window definition to
-:       lda     (window),y         ; to $AB
+:       lda     (window),y      ; to `current_winfo`
         sta     current_winfo,y
         dey
         bpl     :-
 
-        ; copy first 16 bytes of grafport to $B7
+        ; copy first 16 bytes of grafport to `current_winport`
         ldy     #MGTK::Winfo::port + MGTK::GrafPort::pattern-1
 :       lda     (window),y
         sta     current_winport - MGTK::Winfo::port,y
@@ -7590,7 +7587,7 @@ end:    rts
         jsr     WindowById
         RTS_IF NOT_ZERO
 
-        EXIT_CALL MGTK::Error::window_not_found
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::window_not_found
 .endproc ; WindowByIdOrExit
 
 .proc PaintWinRect
@@ -7617,8 +7614,9 @@ end:    rts
 .proc GetWinRect
         COPY_BLOCK current_winport::viewloc, winrect ; copy viewloc to left/top of winrect
 
-        ldx     #2
-:       lda     current_winport::maprect + MGTK::Rect::x2,x ; x2/y2
+        ldx     #2              ; loop over dimensions
+    DO
+        lda     current_winport::maprect + MGTK::Rect::x2,x ; x2/y2
         sec
         sbc     current_winport::maprect + MGTK::Rect::x1,x ; x1/y1
         tay
@@ -7633,9 +7631,7 @@ end:    rts
         pla
         adc     winrect::x1+1,x
         sta     winrect::x2+1,x
-        dex
-        dex
-        bpl     :-
+    WHILE dex : dex : POS
         FALL_THROUGH_TO return_winrect
 .endproc ; GetWinRect
 return_winrect:
@@ -8262,12 +8258,12 @@ not_selected:
         ldy     #MGTK::Winfo::window_id
         lda     (window),y
         bne     :+
-        EXIT_CALL MGTK::Error::window_id_required
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::window_id_required
 
 :       sta     win_id
         jsr     WindowById
         beq     :+
-        EXIT_CALL MGTK::Error::window_already_exists
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::window_already_exists
 
 :       copy16  params_addr, window
 
@@ -8414,7 +8410,7 @@ win:    jsr     WindowByIdOrExit
 .endproc ; BeginUpdateImpl
 
 err_obscured:
-        EXIT_CALL MGTK::Error::window_obscured
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::window_obscured
 
 ;;; ============================================================
 ;;; EndUpdate
@@ -9304,7 +9300,7 @@ return_winrect_jmp:
 
         jsr     TopWindow
         bne     :+
-        EXIT_CALL MGTK::Error::no_active_window
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::no_active_window
 :
 
 ep:
@@ -9463,13 +9459,13 @@ ctlmax     .byte
         sta     params::which_ctl
         beq     got_ctl        ; always
 
-:       EXIT_CALL MGTK::Error::control_not_found
+:       TAIL_CALL ExitWithCode, A=#MGTK::Error::control_not_found
 
 got_ctl:
         jsr     TopWindow
         bne     :+
 
-        EXIT_CALL MGTK::Error::no_active_window
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::no_active_window
 
 :       ldy     #MGTK::Winfo::hthumbmax
         bit     params::which_ctl
@@ -9514,7 +9510,7 @@ thumbmoved  .byte
         sta     params::which_ctl
         beq     got_ctl                    ; always
 
-:       EXIT_CALL MGTK::Error::control_not_found
+:       TAIL_CALL ExitWithCode, A=#MGTK::Error::control_not_found
 
 got_ctl:lda     params::which_ctl
         sta     which_control
@@ -9528,7 +9524,7 @@ got_ctl:lda     params::which_ctl
 
         jsr     TopWindow
     IF ZERO
-        EXIT_CALL MGTK::Error::no_active_window
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::no_active_window
     END_IF
 
         jsr     GetThumbRect
@@ -9791,12 +9787,12 @@ thumbpos    .byte
         beq     check_win       ; always
     END_IF
 
-        EXIT_CALL MGTK::Error::control_not_found
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::control_not_found
 
 check_win:
         jsr     TopWindow
     IF ZERO
-        EXIT_CALL MGTK::Error::no_active_window
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::no_active_window
     END_IF
 
         ldy     #MGTK::Winfo::hthumbpos
@@ -10243,7 +10239,7 @@ no_grow:
         sta     kbd_mouse_state
         lda     #MGTK::Error::window_not_resizable
         plp
-        jmp     exit_with_a
+        jmp     ExitWithCode
 
 do_drag:
         ldx     #0
@@ -10257,7 +10253,7 @@ do_drag:
         ;;ldx     #kKeyboardMouseStateInactive
         .assert kKeyboardMouseStateInactive = 0, error, "kKeyboardMouseStateInactive must be 0"
         stx     kbd_mouse_state
-        EXIT_CALL MGTK::Error::window_not_draggable
+        TAIL_CALL ExitWithCode, A=#MGTK::Error::window_not_draggable
 
 no_dialog:
 dragloop:
@@ -10816,14 +10812,8 @@ do_pair:
         rts
 
 compare:
-        lda     (rect1_ptr),y
-        cmp     (rect2_ptr),y
-        iny
-        lda     (rect1_ptr),y
-        sbc     (rect2_ptr),y
-        bvc     :+              ; signed compare
-        eor     #$80
-:       rts
+        scmp16  (rect1_ptr),y, (rect2_ptr),y
+        rts
 
 assign:
         dey
