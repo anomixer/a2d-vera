@@ -271,8 +271,8 @@ joystick_bitmap:
 
 .proc HandleClose
         MGTK_CALL MGTK::TrackGoAway, trackgoaway_params
-        IF u8 trackgoaway_params::clicked <> #MGTK::goaway_canceled GOTO Exit
-
+        IF u8 trackgoaway_params::clicked <> #MGTK::goaway_canceled \
+          GOTO Exit
         rts
 .endproc ; HandleClose
 

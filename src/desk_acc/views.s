@@ -278,7 +278,8 @@ view_by_table:
 
 .proc HandleClose
         MGTK_CALL MGTK::TrackGoAway, trackgoaway_params
-        IF u8 trackgoaway_params::clicked <> #0 JUMP Exit
+        IF u8 trackgoaway_params::clicked <> #MGTK::goaway_canceled \
+          JUMP Exit
         rts
 .endproc ; HandleClose
 

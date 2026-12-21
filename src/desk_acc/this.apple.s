@@ -1231,7 +1231,8 @@ v_2x:   and     #$0F
 .proc HandleClose
         JUMP_TABLE_MGTK_CALL MGTK::TrackGoAway, aux::trackgoaway_params
         jsr     CopyEventDataToMain
-        RTS_IF u8 trackgoaway_params::clicked = #MGTK::goaway_canceled
+        IF u8 trackgoaway_params::clicked = #MGTK::goaway_canceled \
+          RETURN
         bne     Exit            ; always
 .endproc ; HandleClose
 
@@ -1243,8 +1244,7 @@ v_2x:   and     #$0F
         JUMP_TABLE_MGTK_CALL MGTK::DragWindow, aux::dragwindow_params
         jsr     CopyEventDataToMain
 
-        lda     dragwindow_params::moved
-    IF NS
+    IF bit dragwindow_params::moved : NS
         ;; Draw DeskTop's windows and icons.
         jsr     JUMP_TABLE_CLEAR_UPDATES
 

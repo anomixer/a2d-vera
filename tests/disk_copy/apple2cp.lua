@@ -55,8 +55,8 @@ test.Step(
 
     -- Generate some mouse activity, which should fire interrupts
     for i = 1, 10 do
-      apple2.MoveMouse(100, 100)
-      apple2.MoveMouse(-100, -100)
+      apple2.MoveMouse(100, 50)
+      apple2.MoveMouse(-100, -50)
     end
 
     -- complete
@@ -65,8 +65,8 @@ test.Step(
 
     -- Generate some mouse activity, which should fire interrupts
     for i = 1, 5 do
-      apple2.MoveMouse(100, 100)
-      apple2.MoveMouse(-100, -100)
+      apple2.MoveMouse(100, 50)
+      apple2.MoveMouse(-100, -50)
     end
 
     -- verify no hang

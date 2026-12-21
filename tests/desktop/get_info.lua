@@ -293,3 +293,15 @@ test.Step(
     end)
 end)
 
+test.Step(
+  "multiple files",
+  function()
+    desktop.OpenWindow("/A2.DESKTOP/EXTRAS")
+    desktop.SelectAll()
+    a2d.OAShortcut("I") -- File > Get Info
+    a2dtest.WaitForSystemTask()
+    test.ExpectMatch(a2dtest.OCRScreen(), "Get Info")
+    a2d.DialogCancel()
+    a2dtest.WaitForSystemTask()
+    test.ExpectNotMatch(a2dtest.OCRScreen(), "Get Info")
+end)

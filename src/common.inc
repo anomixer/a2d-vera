@@ -167,7 +167,7 @@ kDeskTopSettingsSize    = $80
         caret_blink_speed .word
         clock_24hours   .byte   ; $00 = 12 hour, $80 = 24 hour
         rgb_color       .byte   ; $00 = B&W, $80 = Color
-        mouse_tracking  .byte   ; 0 = normal, 1 = 2x speed
+        mouse_tracking  .byte   ; 0 = normal, 1 = 2x speed, 2 = x/2 speed
 
         options         .byte   ; kOptionsXYZ options
 
@@ -189,6 +189,9 @@ kDeskTopSettingsSize    = $80
         .assert .sizeof(DeskTopSettings) = kDeskTopSettingsSize, error, .sprintf("Expected $%02X, was $%0X", kDeskTopSettingsSize, .sizeof(DeskTopSettings))
 
 
+DeskTopSettings::kMouseTrackingNormal = 0
+DeskTopSettings::kMouseTrackingFaster = 1
+DeskTopSettings::kMouseTrackingSlower = 2 ; this was added later, hence the strange order
 DeskTopSettings::kDateOrderMDY = 0
 DeskTopSettings::kDateOrderDMY = 1
 DeskTopSettings::kOptionsSkipRAMCard   = %00000001 ; skip copy to RAMCard, if set

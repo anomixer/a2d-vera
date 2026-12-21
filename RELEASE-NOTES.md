@@ -96,6 +96,7 @@ An 8-bit Apple II running at 1MHz will never be a perfect platform for a graphic
 * Fix crash when inspecting file with invalid dates.
 * Renamed "Startup" menu to "Restart"
 * Show alert when opening file if expected interpreter is not present.
+* Make icon drag selection smoother.
 
 ### Selector
 
@@ -152,6 +153,7 @@ An 8-bit Apple II running at 1MHz will never be a perfect platform for a graphic
 * Control Panel
   * Fix overlapping button labels in some locales.
   * Show pencil cursor over desktop pattern editor.
+  * Add option for even slower mouse tracking.
 * Map
   * Fix overlapping labels in some locales.
   * Search by prefix, and show match with mixed case.

@@ -439,7 +439,7 @@ param_lengths:
         PARAM_DEFN  0, $00                ; $3A CloseAll
         PARAM_DEFN  1, $82                ; $3B GetWinPtr
         PARAM_DEFN  3, $82                ; $3C GetWinPort
-        PARAM_DEFN  2, $82                ; $3D SetWinPort
+        PARAM_DEFN  2, $82                ; $3D SetWinPort - BUG: should be 3, not 2!
         PARAM_DEFN  1, $82                ; $3E BeginUpdate
         PARAM_DEFN  1, $82                ; $3F EndUpdate
         PARAM_DEFN  4, current_penloc     ; $40 FindWindow
@@ -1899,17 +1899,15 @@ in_top: ldy     #0              ; clip flags
 
 .proc CheckRect
         ;; `right` >= `left` ?
-        sec
         lda     right
-        sbc     left
+        cmp     left
         lda     right+1
         sbc     left+1
         bmi     bad_rect
 
         ;; `bottom` >= `top` ?
-        sec
         lda     bottom
-        sbc     top
+        cmp     top
         lda     bottom+1
         sbc     top+1
         bmi     bad_rect
@@ -2361,8 +2359,7 @@ vloop:  sty     $A9              ; starting from next vertex, search ahead
         beq     vloop
 
 :       ldx     $AB              ; find y difference with current vertex
-        sec
-        sbc     poly_yl_buffer,x
+        cmp     poly_yl_buffer,x
         lda     temp_yh
         sbc     poly_yh_buffer,x
         bmi     y_less
@@ -3851,8 +3848,8 @@ poly_maxima_xh_table:
 
 .proc InitGrafImpl
 
-        lda     #$71            ; %0001 lo nibble = HiRes, Page 1, Full, Graphics
-        sta     $82             ; (why is high nibble 7 ???)
+        lda     #%00000001 ; %0001 lo nibble = HiRes, Page 1, Full, Graphics
+        sta     $82
         jsr     SetSwitchesImpl
 
         ;; Initialize port
@@ -3898,7 +3895,7 @@ loop:   lsr     params::switches ; shift low bit into carry
         tay                     ; y = table[x] * 2 + carry
         bcs     store
 
-        lda     $C000,y         ; why load vs. store ???
+        lda     $C000,y         ; display softswitches are R/W
         bcc     :+
 
 store:  sta     $C000,y
@@ -4038,13 +4035,12 @@ stash:
     WHILE dey : POS
         rts
 
-.params version
-major:  .byte   1               ; 1.1.0
+.params version                 ; 1.1.0A1
+major:  .byte   1
 minor:  .byte   1
 patch:  .byte   0
 status: .byte   'A'             ; A = Alpha, B = Beta, F = Final
-release:.byte   1               ; ???
-        .byte   0               ; ???
+release:.byte   1
 .endparams
 .endproc ; VersionImpl
 
@@ -4119,8 +4115,14 @@ mouse_x:        .word   0
 mouse_y:        .word   0
 mouse_status:   .byte   0       ; bit 7 = is down, bit 6 = was down, still down
 
-mouse_scale_x:  .byte   $00
-mouse_scale_y:  .byte   $00
+;;; -1 = 1:2 i.e. READMOUSE value is divided by 2
+;;;  0 = 1:1 i.e. READMOUSE value is used as is
+;;;  1 = 2:1 i.e. READMOUSE value is multiplied by 2
+;;;  2 = 4:1 i.e. READMOUSE value is multiplied by 4
+;;;  3 = 8:1 i.e. READMOUSE value is multiplied by 8
+
+mouse_scale_x:  .byte   1
+mouse_scale_y:  .byte   0
 
 mouse_hooked_flag:              ; High bit set if mouse is "hooked", and calls
         .byte   0               ; bypassed; never appears to be set.
@@ -4681,8 +4683,8 @@ done:
         jsr     RestoreCursorBackground
         dec     cursor_count
         plp
+        rts
 .endproc ; HideCursorImpl
-mrts:   rts
 
 ;;; ============================================================
 
@@ -4697,8 +4699,7 @@ cursor_throttle:
         lda     kbd_mouse_state
         bne     :+
         dec     cursor_throttle
-        lda     cursor_throttle
-        bpl     mrts
+        bpl     ret
         lda     #2
         sta     cursor_throttle
 :
@@ -4728,7 +4729,7 @@ cursor_throttle:
         bne     mouse_moved
         dex
         bpl     :-
-        bmi     no_move
+ret:    rts
 
         ;; --------------------------------------------------
 
@@ -4741,7 +4742,7 @@ mouse_moved:
         bpl     :-
 
         lda     cursor_count
-        bne     no_move
+        bne     ret
 
         ;; Pre-calculate the cursor coordinates, shifted bits and mask bytes
         jsr     PreDrawCursor
@@ -4754,11 +4755,8 @@ mouse_moved:
         ;; at the expense of size.
 
         jsr     RestoreCursorBackground
-        jsr     FinishDrawCursor
-
-no_move:
+        jmp     FinishDrawCursor
 .endproc ; MoveCursor
-rts4:   rts
 
 ;;; ============================================================
 
@@ -4773,11 +4771,16 @@ rts4:   rts
         sta     mouse_x+1
         lda     MOUSE_Y_LO->$C000,x
         sta     mouse_y
+        lda     MOUSE_Y_HI->$C000,x
+        sta     mouse_y+1
     END_IF
 
         ;; Scale X
         ldy     mouse_scale_x
-    IF NOT ZERO
+    IF NEG
+        lsr     mouse_x+1
+        ror     mouse_x
+    ELSE_IF NOT ZERO
       DO
         asl     mouse_x
         rol     mouse_x+1
@@ -4786,12 +4789,14 @@ rts4:   rts
 
         ;; Scale Y
         ldy     mouse_scale_y
-    IF NOT ZERO
-        lda     mouse_y
+    IF NEG
+        lsr     mouse_y+1
+        ror     mouse_y
+    ELSE_IF NOT ZERO
       DO
-        asl     a
+        ;; if scaling up, will have been clamped to < 256
+        asl     mouse_y
       WHILE dey : NOT ZERO
-        sta     mouse_y
     END_IF
 
     IF bit mouse_hooked_flag : NC
@@ -4829,8 +4834,8 @@ rts4:   rts
         bit     LCBANK1
     END_IF
 
-        rts
 .endproc ; CallMouseWithROMBankedIn
+rts4:   rts
 
 ;;; ============================================================
 
@@ -4955,11 +4960,6 @@ savesize        .word
         iny
         sta     menu_item_y_table,y
     WHILE Y < #MGTK::max_menu_items
-
-        ldx     #0
-        stx     mouse_scale_y
-        inx
-        stx     mouse_scale_x
 
         ;; --------------------------------------------------
         ;; With ROM banked in, determine mouse scaling and VBL
@@ -6052,8 +6052,7 @@ got_shortcut_adjust:
         bcc     :+
         inc     temp+1
 :
-        sec
-        sbc     max_width
+        cmp     max_width
         lda     temp+1
         sbc     max_width+1
        IF POS
@@ -6116,9 +6115,8 @@ filler: ldx     menu_item_index
     WHILE inx : X <> menu_count
 
         jsr     RestoreParamsAndStack
-        sec
         lda     savebehind_size
-        sbc     savebehind_usage
+        cmp     savebehind_usage
         lda     savebehind_size+1
         sbc     savebehind_usage+1
     IF NEG
@@ -7221,13 +7219,14 @@ next:
 HideMenu := HideOrShowMenuImpl::hide_menu
 ShowMenu := HideOrShowMenuImpl::show_menu
 
+;;; Input: A = horizontal offset
 .proc MovetoMenuitem
         ldx     menu_item_index
-        ldy     menu_item_y_table+1,x ; ???
+        ldy     menu_item_y_table+1,x
         dey
         ldx     curmenuinfo::x_min+1
         addax8  curmenuinfo::x_min
-        jmp     SetPenloc
+        jmp     SetPenloc       ; A,X = x coord, Y = y coord
 .endproc ; MovetoMenuitem
 
 .proc DimMenuItem
@@ -7496,7 +7495,7 @@ options    .byte
 title      .addr
 hscroll    .byte
 vscroll    .byte
-hthumbmax  .byte
+mousehthumbmax  .byte
 hthumbpos  .byte
 vthumbmax  .byte
 vthumbpos  .byte
@@ -8516,14 +8515,9 @@ win_port  .addr
 ;;; SetWinPort
 
 ;;; 2 bytes of params, copied to $82
-
-        ;; This updates win grafport from params ???
-        ;; The math is weird; $82 is the window id so
-        ;; how does ($82),y do anything useful - is
-        ;; this buggy ???
-
-        ;; It seems like it's trying to update a fraction
-        ;; of the drawing port (from `pattern` to `font`)
+;;; BUG: Per APDA documentation, should be 3 bytes at $82:
+;;; .byte window_id (at $82)
+;;; .addr a_grafport (at $83/$84)
 
 .proc SetWinPortImpl
         ptr := window
@@ -8532,10 +8526,10 @@ win_port  .addr
         add16_8 ptr, #MGTK::Winfo::port
 
         ldy     #.sizeof(MGTK::GrafPort)-1
-loop:   lda     ($82),y
+loop:   lda     ($82),y         ; BUG: Should be $83
         sta     (ptr),y
         dey
-        cpy     #$10
+        cpy     #MGTK::GrafPort::pattern ; BUG: Should be pattern-1
         bcs     loop
         rts
 .endproc ; SetWinPortImpl
@@ -8754,9 +8748,8 @@ grow:   CLEAR_BIT7_FLAG grew_flag
 loop:   add16   current_winport::maprect + MGTK::Rect::x2,x, drag_delta,x, current_winport::maprect + MGTK::Rect::x2,x
         sub16   current_winport::maprect + MGTK::Rect::x2,x, current_winport::maprect + MGTK::Rect::x1,x, win_width
 
-        ;;sec
         lda     win_width
-        sbc     content::minwidth,x
+        cmp     content::minwidth,x
         lda     win_width+1
         sbc     content::minwidth+1,x
         bpl     :+
@@ -8764,9 +8757,8 @@ loop:   add16   current_winport::maprect + MGTK::Rect::x2,x, drag_delta,x, curre
         add16   content::minwidth,x, current_winport::maprect + MGTK::Rect::x1,x, current_winport::maprect + MGTK::Rect::x2,x
         bcc     set_grew        ; always
 
-:       sec
-        lda     content::maxwidth,x
-        sbc     win_width
+:       lda     content::maxwidth,x
+        cmp     win_width
         lda     content::maxwidth+1,x
         sbc     win_width+1
         bpl     next
@@ -9926,26 +9918,36 @@ not_hooked:
         jmp     SetMousePos
 .endproc ; SetMousePosFromKbdMouse
 
-
+;;; Input: C=0 for Y, C=1 for X; A,Y = unscaled coord (i.e. DHR screen)
+;;; Output: A,Y = scaled coord (i.e. matches values set with `CLAMPMOUSE`)
 .proc ScaleMouseCoord
-        bcc     scale_y
         ldx     mouse_scale_x
-        bne     :+
-ret:    rts
-
-scale_y:
+    IF CC
         ldx     mouse_scale_y
-        beq     ret
+    END_IF
 
-:       pha
+        beq     ret
+        bmi     scale_up
+
+    DO
+        pha                     ; lsr16 AY
         tya
         lsr     a
         tay
         pla
         ror     a
-        dex
-        bne     :-
+    WHILE dex : NOT ZERO
         rts
+
+scale_up:
+        asl     a               ; asl16 AY
+        pha
+        tya
+        rol     a
+        tay
+        pla
+
+ret:    rts
 .endproc ; ScaleMouseCoord
 
 
@@ -10220,16 +10222,14 @@ kMinKbdDragPosRight = 8
         cpx     #4
         bcc     :-
 
-        sec
         lda     #<(kScreenWidth-1)
-        sbc     drag_initialpos::xcoord
+        cmp     drag_initialpos::xcoord
         lda     #>(kScreenWidth-1)
         sbc     drag_initialpos::xcoord+1
         bmi     no_grow
 
-        sec
         lda     #<(kScreenHeight-1)
-        sbc     drag_initialpos::ycoord
+        cmp     drag_initialpos::ycoord
         lda     #>(kScreenHeight-1)
         sbc     drag_initialpos::ycoord+1
         bmi     no_grow
@@ -10342,9 +10342,8 @@ pos:    jmp     PositionKbdMouse
     END_IF
 
         ;; Positive offset - if beyond screen, clamp to max
-        sec
         lda     kbd_mouse_x
-        sbc     #<(kScreenWidth-1)
+        cmp     #<(kScreenWidth-1)
         lda     kbd_mouse_x+1
         sbc     #>(kScreenWidth-1)
 
@@ -10477,7 +10476,7 @@ slip:
 
         ;; If we're not at the screen edge, then we're good for now.
         lda     kbd_mouse_x
-        sbc     #<(kScreenWidth-1)
+        cmp     #<(kScreenWidth-1)
         lda     kbd_mouse_x+1
         sbc     #>(kScreenWidth-1)
         beq     is_max
@@ -10538,7 +10537,8 @@ ret:    rts
 
 ;;; 2 bytes of params, copied to $82
 ;;; byte 1 controls x clamp, 2 controls y clamp
-;;; clamp is to fractions of screen (0 = full, 1 = 1/2, 2 = 1/4, 3 = 1/8) (why???)
+;;; clamp is to fractions of screen (0 = full, 1 = 1/2, 2 = 1/4, 3 = 1/8)
+;;; coordinates read from the mouse are then scaled by 2^clamp before use
 
 .proc ScaleMouseImpl
         PARAM_BLOCK params, $82
@@ -10556,12 +10556,14 @@ set_clamps:
         bmi     end
 
         ldy     mouse_scale_x
+        iny
         lda     clamp_x_table_low,y
         ldx     clamp_x_table_high,y
         ldy     #CLAMP_X
         jsr     set_clamp
 
         ldy     mouse_scale_y
+        iny
         lda     clamp_y_table_low,y
         ldx     clamp_y_table_high,y
         ldy     #CLAMP_Y
@@ -10589,10 +10591,10 @@ set_clamp:
 
 end:    rts
 
-clamp_x_table_low:  .byte   <(kScreenWidth-1), <(kScreenWidth/2-1), <(kScreenWidth/4-1), <(kScreenWidth/8-1)
-clamp_x_table_high: .byte   >(kScreenWidth-1), >(kScreenWidth/2-1), >(kScreenWidth/4-1), >(kScreenWidth/8-1)
-clamp_y_table_low:  .byte   <(kScreenHeight-1), <(kScreenHeight/2-1), <(kScreenHeight/4-1), <(kScreenHeight/8-1)
-clamp_y_table_high: .byte   >(kScreenHeight-1), >(kScreenHeight/2-1), >(kScreenHeight/4-1), >(kScreenHeight/8-1)
+clamp_x_table_low:  .byte   <(kScreenWidth*2-1), <(kScreenWidth-1), <(kScreenWidth/2-1), <(kScreenWidth/4-1), <(kScreenWidth/8-1)
+clamp_x_table_high: .byte   >(kScreenWidth*2-1), >(kScreenWidth-1), >(kScreenWidth/2-1), >(kScreenWidth/4-1), >(kScreenWidth/8-1)
+clamp_y_table_low:  .byte   <(kScreenHeight*2-1), <(kScreenHeight-1), <(kScreenHeight/2-1), <(kScreenHeight/4-1), <(kScreenHeight/8-1)
+clamp_y_table_high: .byte   >(kScreenHeight*2-1), >(kScreenHeight-1), >(kScreenHeight/2-1), >(kScreenHeight/4-1), >(kScreenHeight/8-1)
 
 .endproc ; ScaleMouseImpl
 
@@ -10607,15 +10609,13 @@ clamp_y_table_high: .byte   >(kScreenHeight-1), >(kScreenHeight/2-1), >(kScreenH
         txa
         and     #$7F
         beq     scan
-        jsr     CheckMouseInA
-        sta     no_mouse_flag
-        beq     found
-        RETURN  X=#0
+        ldx     #0
+        beq     check           ; always
 
         ;; Scan for mouse starting at slot 7
 scan:   ldx     #7
 loop:   txa
-        jsr     CheckMouseInA
+check:  jsr     CheckMouseInA
         sta     no_mouse_flag
         beq     found
         dex

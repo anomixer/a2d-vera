@@ -54,8 +54,7 @@
         ldy     #$01            ; $Cn01 = $20 ?
         IF u8 (ptr),y <> #$20 GOTO not_diskii
         ldy     #$03            ; $Cn03 = $00 ?
-        ucmp8   (ptr),y, #$00   ; TODO: Convert to `IF...GOTO` (but changes output c/o optimization)
-        bne     not_diskii
+        IF u8 (ptr),y <> #$00 GOTO not_diskii
         ldy     #$05            ; $Cn05 = $03 ?
         IF u8 (ptr),y <> #$03 GOTO not_diskii
 

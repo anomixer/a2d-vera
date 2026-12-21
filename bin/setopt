@@ -65,7 +65,7 @@ config="$tempdir/DeskTop.config#F10000"
 # rgb_color          = offset 14 len 1
 #   bit 7 = color (else monochrome)
 # mouse_tracking     = offset 15 len 1
-#   0 = normal, 1 = 2x speed
+#   0 = normal, 1 = 2x speed, 2 = x/2 speed
 # options            = offset 16 len 1
 #   bit 0 = skip RAMCard (else copy)
 #   bit 1 = skip Selector (else run)

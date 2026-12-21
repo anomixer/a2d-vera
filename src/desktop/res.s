@@ -71,7 +71,8 @@ goaway:.byte   0
 periodic_task_delay:
         .byte   0
 
-;;; This delay is initialized to a machine-specific value. TODO: Why???
+;;; This delay is initialized to a machine-specific value to account for
+;;; differing mouse interface (hardware/firmware) implementations.
 kPeriodicTaskDelayIIe  = $96
 kPeriodicTaskDelayIIc  = $FA
 kPeriodicTaskDelayIIgs = $FD

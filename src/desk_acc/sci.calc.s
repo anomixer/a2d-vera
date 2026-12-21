@@ -626,13 +626,11 @@ intl_deci_sep:  .byte   0
     IF A = #MGTK::Area::dragbar ; Title bar?
         copy8   #kDAWindowId, dragwindow_params::window_id
         MGTK_CALL MGTK::DragWindow, dragwindow_params
-        bit     dragwindow_params::moved
-        bpl     ret
-
+      IF bit dragwindow_params::moved : NS
         ;; Redraw DeskTop's windows and icons
         JSR_TO_MAIN JUMP_TABLE_CLEAR_UPDATES
-
         jsr     DrawContent
+      END_IF
     END_IF
 
 ret:    rts
