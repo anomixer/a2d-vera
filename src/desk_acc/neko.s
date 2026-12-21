@@ -27,14 +27,14 @@
 ;;;          | DHR         | | DHR         |
 ;;;  $2000   +-------------+ +-------------+
 ;;;          |             | |             |
-;;;          | IO Buffer   | | scratch     |
-;;;  $1C00   +-------------+ +-------------+
+;;;          | IO Buffer   | |             |
+;;;  $1C00   +-------------+ |             |
 ;;;          |             | |             |
 ;;;          |             | |             |
 ;;;          |             | |             |
-;;;          |             | |             |
-;;;          |             | |             |
-;;;          | stub        | | DA          |
+;;;          |             | | Resources   |
+;;;          |             | | Frames      |
+;;;          | DA          | | LZSA code   |
 ;;;   $800   +-------------+ +-------------+
 ;;;          :             : :             :
 ;;;
@@ -451,7 +451,8 @@ ep_size := * - ep_start
 .proc HandleClose
         JUMP_TABLE_MGTK_CALL MGTK::TrackGoAway, aux::trackgoaway_params
         jsr     CopyEventDataToMain
-        IF u8 trackgoaway_params::clicked <> #MGTK::goaway_canceled GOTO Exit
+        IF u8 trackgoaway_params::clicked <> #MGTK::goaway_canceled \
+          GOTO Exit
         rts
 .endproc ; HandleClose
 
@@ -462,14 +463,14 @@ ep_size := * - ep_start
         jsr     CopyEventDataToAux
         JUMP_TABLE_MGTK_CALL MGTK::DragWindow, aux::dragwindow_params
 common: jsr     CopyEventDataToMain
-        lda     dragwindow_params::moved
-        bpl     finish
 
+    IF bit dragwindow_params::moved : NS
         ;; Draw DeskTop's windows and icons
         jsr     JUMP_TABLE_CLEAR_UPDATES
 
         ;; Draw DA's window
         jsr     DrawWindow
+    END_IF
 
 finish: rts
 .endproc ; HandleDrag
@@ -921,12 +922,6 @@ cur_frame:                      ; NekoFrame::XXX
         ;; Draw frame
         ldy     cur_frame       ; A,X are trashed by macro
         JSR_TO_AUX aux::DrawFrame
-
-.ifdef SLOW_EMULATORS
-        ;; Experimental - slows emulators like Virtual II
-        sta     SPKR
-        sta     SPKR
-.endif
     END_IF
         rts
 .endproc ; DrawCurrentFrame

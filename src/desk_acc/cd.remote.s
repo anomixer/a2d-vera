@@ -391,16 +391,16 @@ ep_size = * - ep_start
         jsr     CopyEventDataToAux
         JUMP_TABLE_MGTK_CALL MGTK::DragWindow, aux::dragwindow_params
         jsr     CopyEventDataToMain
-        bit     dragwindow_params::moved
-        bpl     skip
 
+    IF bit dragwindow_params::moved : NS
         ;; Draw DeskTop's windows and icons.
         jsr     JUMP_TABLE_CLEAR_UPDATES
 
         ;; Draw DA's window
         jsr     DrawWindow
+    END_IF
 
-skip:   lda     #$FF            ; not a button
+        lda     #$FF            ; not a button
         rts
 .endproc ; HandleDrag
 

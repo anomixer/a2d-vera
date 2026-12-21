@@ -280,11 +280,14 @@ done:
         ;; --------------------------------------------------
         ;; Cursor tracking
 
-        ;; Doubled if option selected
+        ;; Doubled/halved if option selected
         CALL    ReadSetting, X=#DeskTopSettings::mouse_tracking
-    IF NOT_ZERO
+    IF A = #DeskTopSettings::kMouseTrackingFaster
         inc     scalemouse_params::x_exponent
         inc     scalemouse_params::y_exponent
+    ELSE_IF A = #DeskTopSettings::kMouseTrackingSlower
+        dec     scalemouse_params::x_exponent
+        dec     scalemouse_params::y_exponent
     END_IF
 
         ;; Also doubled if a IIc
@@ -398,8 +401,6 @@ next:
         pla
     WHILE dec device_index : POS
 
-        ;; TODO: This was previously set in `CreateTrashIcon` - not needed here?
-        copy8   #kDesktopWindowId, cached_window_id
         jsr     main::StoreCachedWindowIconList
 
         jmp     end_of_scope

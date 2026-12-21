@@ -127,8 +127,8 @@ grafport:       .tag MGTK::GrafPort
         copy16  ypos_table,x, ypos
 
         ;; Move
-        add16   ypos, #1, ypos  ; TODO: add16_8
-        sub16   xpos, #4, xpos  ; TODO: sub16_8
+        add16_8 ypos, #1
+        sub16_8 xpos, #4
 
         ;; Wrap Y
       IF s16 ypos >= #kScreenHeight

@@ -353,9 +353,9 @@
         _op_lo  op,  {arg2}
         _op_lo  sta, {arg1}
 
-    .if _is_indirect_indexed {arg1} || _is_indirect_indexed {arg2} || _is_indirect_indexed {arg3}
+      .if _is_indirect_indexed {arg1} || _is_indirect_indexed {arg2} || _is_indirect_indexed {arg3}
         iny
-    .endif
+      .endif
 
         brOp    @skip
         _op_hi  incOp, {arg1}
@@ -644,6 +644,7 @@
         ;; Note that high bytes are compared before low bytes because
         ;; of the early exit when not equal - we want the high byte to
         ;; domimate the ordering.
+        .local @skip
         _op_hi  lda, {arg1}
         _op_hi  cmp, {arg2}
         bne     @skip
