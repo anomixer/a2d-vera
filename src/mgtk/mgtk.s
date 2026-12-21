@@ -163,9 +163,6 @@ cleanup:
         lda     #0
 
 rts1:   rts
-
-autohide_cursor_flag:
-        .byte   0
 .endproc ; Dispatch
 
 ;;; ============================================================
@@ -1312,7 +1309,8 @@ fill_mode_table_onechar_high:
         ldx     #$7F
     END_IF
         stx     fill_eor_mask
-        ;; NOTE: `UpdateThumbImpl` implicitly depends on the return value here
+        ;; NOTE: `UpdateThumbImpl` depends Z=0 being returned here
+        ;; when called by `SetStandardPort`.
         rts
 .endproc ; SetPenModeImpl
 
@@ -1679,6 +1677,9 @@ END_PARAM_BLOCK
 
         ldy     #3              ; # edges - 1
     DO
+        tya
+        pha
+
         ;; `DrawLine` uses `left`/`top`/`right`/`bottom`, inflated by pen size
 
         COPY_STRUCT MGTK::Rect, params, left
@@ -1693,11 +1694,10 @@ END_PARAM_BLOCK
         pla
         sta     left,x
 
-        sty     frect_ctr
         jsr     DrawLine
-frect_ctr := * + 1
-        ldy     #0
 
+        pla
+        tay
      WHILE dey : POS
 
         ;; Leaves top-left of rect as pen pos
@@ -1802,8 +1802,10 @@ fail:   rts
 ;;; SetPortBits
 
 .proc SetPortBitsImpl
-        sub16   current_viewloc_x, current_maprect_x1, x_offset
-        sub16   current_viewloc_y, current_maprect_y1, y_offset
+        ldx     #2              ; loop over dimensions
+    DO
+        sub16   current_viewloc_x,x, current_maprect_x1,x, x_offset,x
+    WHILE dex : dex : POS
         rts
 .endproc ; SetPortBitsImpl
 
@@ -2890,14 +2892,11 @@ next:
         xdelta := $A1
         ydelta := $A3
 
-        ldax    xdelta
-        jsr     AdjustXPos
-
         add16   ydelta, current_penloc_y, current_penloc_y
-        rts
+        FALL_THROUGH_TO AdjustXPos, AX=xdelta
 .endproc ; MoveImpl
 
-        ;; Adjust current_penloc_x by (X,A)
+;;; Adjust current_penloc_x by (A,X)
 .proc AdjustXPos
         addax   current_penloc_x
         rts
@@ -3925,6 +3924,8 @@ prepare_port:
     END_IF
         jsr     SetPortBitsImpl
         jsr     SetPatternImpl
+        ;; NOTE: `UpdateThumbImpl` depends on Z=0 flag returned by
+        ;; `SetPenModeImpl`
         jmp     SetPenModeImpl
 
 ;;; ============================================================
@@ -5268,7 +5269,7 @@ stack_ptr_save:
         jmp     prepare_port
 .endproc ; SetAndPreparePort
 
-
+;;; Output: Z=0 (as a side-effect, but `UpdateThumbImpl` depends on it)
 .proc SetStandardPort
         ldax    #standard_port
         bne     SetAndPreparePort ; always
@@ -5841,34 +5842,37 @@ name       .addr
 ;;; Input: X = menu index
 .proc GetMenu
         stx     menu_index
-        lda     #2
+
+        ;; Set `menu_ptr`
+        lda     #2              ; skip count
         clc
     DO
         dex
         BREAK_IF NEG
-        adc     #12
+        adc     #.sizeof(MGTK::MenuBarItem)
     WHILE NOT ZERO
-
         adc     active_menu
         sta     menu_ptr
         lda     active_menu+1
         adc     #0
         sta     menu_ptr+1
 
+        ;; Populate `curmenu`
         ldy     #.sizeof(MGTK::MenuBarItem)-1
     DO
         copy8   (menu_ptr),y, curmenu,y
     WHILE dey : POS
 
-        ldy     #.sizeof(MGTK::MenuItem)-1
+        ;; Populate `curmenuinfo`
+        ldy     #.sizeof(MGTK::MenuBarItem) - MGTK::MenuBarItem::reserved -1
     DO
         copy8   (curmenu::menu_items),y, curmenuinfo-1,y
     WHILE dey : NOT ZERO
 
+        ;; Populate `menu_item_count`
         copy8   (curmenu::menu_items),y, menu_item_count
         rts
 .endproc ; GetMenu
-
 
 .proc PutMenu
         ldy     #.sizeof(MGTK::MenuBarItem)-1
@@ -5884,18 +5888,12 @@ name       .addr
         rts
 .endproc ; PutMenu
 
-
 .proc GetMenuItem
         stx     menu_item_index
 
-        lda     menu_item_offset_table,x
-        clc
-        adc     curmenu::menu_items
-        sta     menu_item_ptr
-        lda     curmenu::menu_items+1
-        adc     #0
-        sta     menu_item_ptr+1
+        add16_8 curmenu::menu_items, menu_item_offset_table,x, menu_item_ptr
 
+        ;; Populate `curmenuitem`
         ldy     #.sizeof(MGTK::MenuItem)-1
     DO
         copy8   (menu_item_ptr),y, curmenuitem,y
@@ -5987,6 +5985,10 @@ modifiers  .byte
 need_savebehind:
         .word   0
 
+        kMenuBarFirstItemLeft := 12 ; left edge of text
+        kMenuBarItemSpacing   := 12 ; gap between items
+        kMenuBarItemPadding   := 8  ; highlight area expands by this
+
 .proc SetMenuImpl
         temp      := $82
         max_width := $C5
@@ -6004,20 +6006,24 @@ draw_menu:
 
         CALL    FillAndFrameRect, AX=#menu_bar_rect
 
-        ldax    #12
+        ldax    #kMenuBarFirstItemLeft
         ldy     sysfont_height
         iny
         jsr     SetPenloc
+
+        ;; --------------------------------------------------
+        ;; Loop over all menu bar items
 
         ldx     #0
     DO
         jsr     GetMenu
         ldax    current_penloc_x
         stax    curmenu::x_penloc
-        subax8  #8
+        subax8  #kMenuBarItemPadding
         stax    curmenu::x_min
         stax    curmenuinfo::x_min
 
+        ;; ----------------------------------------
         ;; Compute width of menu
         ldx     #0
         stx     max_width
@@ -6062,8 +6068,11 @@ filler: ldx     menu_item_index
 
         add16_8 max_width, offset_text
 
-        lda     menu_item_count
-        tax
+        ;; ----------------------------------------
+        ;; Compute needed savebehind area
+
+        ;; height (pixels)
+        ldx     menu_item_count
         ldy     sysfont_height
         iny
         iny
@@ -6071,10 +6080,12 @@ filler: ldx     menu_item_index
         jsr     MultXY          ; num items * (sysfont_height+3)
         pha
 
+        ;; width (columns)
         copy16  max_width, FixedDiv::dividend
         copy16  #7, FixedDiv::divisor
-        jsr     FixedDiv                ; max width / 7
+        jsr     FixedDiv        ; max width / 7
 
+        ;; bytes = height * (width+2)
         ldy     FixedDiv::quotient+2
         iny
         iny
@@ -6082,15 +6093,19 @@ filler: ldx     menu_item_index
         tax
         jsr     MultXY          ; total height * ((max width / 7)+2)
 
+        ;; Biggest so far?
         sta     need_savebehind
         sty     need_savebehind+1
         sec
         sbc     savebehind_usage
         tya
         sbc     savebehind_usage+1
-    IF POS
+      IF POS
         copy16  need_savebehind, savebehind_usage ; calculate max savebehind data needed
-    END_IF
+      END_IF
+
+        ;; ----------------------------------------
+        ;; Finish and draw menu bar item
 
         add16   curmenuinfo::x_min, max_width, curmenuinfo::x_max
 
@@ -6101,22 +6116,20 @@ filler: ldx     menu_item_index
         jsr     GetMenuAndMenuItem
 
         ldax    current_penloc_x
-        addax8  #8
+        addax8  #kMenuBarItemPadding
         stax    curmenu::x_max
 
         jsr     PutMenu
 
-        ldax    #12
+        ldax    #kMenuBarItemSpacing
         jsr     AdjustXPos
 
         ldx     menu_index
     WHILE inx : X <> menu_count
 
         jsr     RestoreParamsAndStack
-        lda     savebehind_size
-        cmp     savebehind_usage
-        lda     savebehind_size+1
-        sbc     savebehind_usage+1
+
+        ucmp16  savebehind_size, savebehind_usage
     IF NEG
         TAIL_CALL ExitWithCode, A=#MGTK::Error::insufficient_savebehind_area
     END_IF
@@ -7877,21 +7890,23 @@ draw:
 :       stx     draw_erase_mode
         jsr     SetFillMode
 
+        ;; --------------------------------------------------
+        ;; Title Bar
+        ;; --------------------------------------------------
+
         lda     current_winfo::options
         and     #MGTK::Option::go_away_box | MGTK::Option::dialog_box
         .assert MGTK::Option::go_away_box = 2, error, "go_away_box must be 2"
         .assert MGTK::Option::dialog_box = 1, error, "dialog_box must be 1"
         lsr
-        bcs     no_goaway
-        beq     no_goaway
-
-        ;; --------------------------------------------------
+    IF CC AND ZC
+        ;; ----------------------------------------
         ;; Draw "go away" box
 
         jsr     GetWinGoAwayRect
         jsr     FrameWinRect
 
-        ;; --------------------------------------------------
+        ;; ----------------------------------------
         ;; Draw stripes to left of "go away" box
 
         jsr     SetStripesPattern ; also inits `top` and `bottom`
@@ -7909,23 +7924,22 @@ draw:
         stax    right
 
         jsr     PaintRectImpl
+    END_IF
 
-no_goaway:
         lda     current_winfo::options
         ;;and     #MGTK::Option::dialog_box
         ;;bne     no_titlebar
         .assert MGTK::Option::dialog_box = 1, error, "dialog_box must be 1"
         lsr
-        bcs     no_titlebar
-
-        ;; --------------------------------------------------
+    IF CC
+        ;; ----------------------------------------
         ;; Measure title
 
         jsr     GetWinTitleBarRect
         jsr     CenterTitleText
         jsr     PenlocToBounds  ; inits `left` and `right`
 
-        ;; --------------------------------------------------
+        ;; ----------------------------------------
         ;; Draw stripes to left of title
 
         jsr     SetStripesPattern ; sets `winrect` to "go away" box, inits `top` and `bottom`
@@ -7937,12 +7951,12 @@ no_goaway:
 
         lda     current_winfo::options
         and     #MGTK::Option::go_away_box
-    IF ZERO
+      IF ZERO
         ;; There was no "go away" box, so further offset left
         tya
         subax8  #kGoAwayLeft + kGoAwayWidth
         tay
-    END_IF
+      END_IF
         tya
 
         ;; Stash right edge of title text temporarily in `winrect::x2`
@@ -7964,11 +7978,11 @@ no_goaway:
         sub16_8 right, #kTitleXInset
 
         ;; Paint (if not degenerate)
-    IF s16 right >= left
+      IF s16 right >= left
         jsr     PaintRectImpl
-    END_IF
+      END_IF
 
-        ;; --------------------------------------------------
+        ;; ----------------------------------------
         ;; Draw stripes to right of title
 
         jsr     SetTopAndBottomFromWinRect
@@ -7982,122 +7996,122 @@ no_goaway:
 
         jsr     PaintRectImpl
         MGTK_CALL MGTK::SetPattern, standard_port::pattern
+    END_IF
 
         ;; --------------------------------------------------
-no_titlebar:
+        ;; Scrollbars
+        ;; --------------------------------------------------
+
+        ;; Draw arrows - handles having just V (with/without grow
+        ;; box), just H (with/without grow box), neither, both
+        ;; (with/without grow box), or neither.
+
         jsr     GetWindow
 
-        bit     current_winfo::vscroll
-        bpl     no_vscroll
-
+    IF bit current_winfo::vscroll : NS
+        ;; V present
         jsr     GetWinVertScrollRect
         ldx     #.sizeof(MGTK::Point)-1
-:       lda     winrect,x
+      DO
+        lda     winrect,x
         sta     up_scroll_params,x
         sta     down_scroll_params,x
-        dex
-        bpl     :-
+      WHILE dex : POS
 
+        ;; Compute overall width
         inc     up_scroll_params::ycoord
         ldax    winrect::y2
         subax8  #kHScrollBarHeight
         tay
-        lda     current_winfo::options
-        and     #MGTK::Option::grow_box
-        bne     :+
 
+        ;; If grow box or h scroll, reduce height
+      IF lda current_winfo::options : and #MGTK::Option::grow_box : ZERO
         bit     current_winfo::hscroll
-        bpl     no_hscroll
-
-:       tya
+        bpl     v_no_h
+      END_IF
+        tya
         subax8  #kHScrollBarHeight+1
         tay
+v_no_h:
 
-no_hscroll:
         styx    down_scroll_params::ycoord
 
         CALL    DrawIcon, AX=#down_scroll_params
         CALL    DrawIcon, AX=#up_scroll_params
+    END_IF
 
-no_vscroll:
-        bit     current_winfo::hscroll
-        bpl     no_hscrollbar
 
+    IF bit current_winfo::hscroll : NS
         jsr     GetWinHorizScrollRect
         ldx     #.sizeof(MGTK::Point)-1
-:       lda     winrect,x
+      DO
+        lda     winrect,x
         sta     left_scroll_params,x
         sta     right_scroll_params,x
-        dex
-        bpl     :-
+      WHILE dex : POS
 
+        ;; Compute overall width
         inc16   left_scroll_params::xcoord
         ldax    winrect::x2
         subax8  #kVScrollBarWidth
         tay
-        lda     current_winfo::options
-        and     #MGTK::Option::grow_box
-        bne     :+
 
+        ;; If grow box or v scroll, reduce width
+      IF lda current_winfo::options : and #MGTK::Option::grow_box : ZERO
         bit     current_winfo::vscroll
-        bpl     no_vscroll2
-
-:       tya
+        bpl     h_no_v
+      END_IF
+        tya
         subax8  #kVScrollBarWidth+1
         tay
+h_no_v:
 
-no_vscroll2:
         styx    right_scroll_params
 
         CALL    DrawIcon, AX=#right_scroll_params
         CALL    DrawIcon, AX=#left_scroll_params
+    END_IF
 
-no_hscrollbar:
-        lda     #MGTK::pencopy
-        jsr     SetFillMode
+        ;; Draw tracks/thumbs
 
-        lda     current_winfo::vscroll
-        lsr
-        bcc     :+
+        CALL    SetFillMode, A=#MGTK::pencopy
 
-        lda     #kWhichControlVert
-        sta     which_control
-        lda     draw_erase_mode
-        jsr     DrawOrEraseScrollbar
+    IF lda current_winfo::vscroll : lsr : CS ; active?
+        copy8   #kWhichControlVert, which_control
+        CALL    DrawOrEraseScrollbar, A=draw_erase_mode
         jsr     GetWindow
+    END_IF
 
-:       lda     current_winfo::hscroll
-        lsr
-        bcc     :+
-
-        lda     #kWhichControlHoriz
-        sta     which_control
-        lda     draw_erase_mode
-        jsr     DrawOrEraseScrollbar
+    IF lda current_winfo::hscroll : lsr : CS ; active?
+        copy8   #kWhichControlHoriz, which_control
+        CALL    DrawOrEraseScrollbar, A=draw_erase_mode
         jsr     GetWindow
+    END_IF
 
-:       lda     current_winfo::options
+        ;; --------------------------------------------------
+        ;; Grow Box
+        ;; --------------------------------------------------
+
+        lda     current_winfo::options
         and     #MGTK::Option::grow_box
-        beq     ret
-
+    IF NOT ZERO
         jsr     GetWinGrowBoxRect
-        lda     draw_erase_mode
-        bne     draw_resize
-        ldax    #winrect
-        jmp     FillAndFrameRect
 
-        ;; Draw resize box
-draw_resize:
-        ldx     #3
-:       lda     winrect,x
-        sta     resize_box_params,x
-        dex
-        bpl     :-
+      IF u8 draw_erase_mode = #0
+        ;; Erase
+        TAIL_CALL FillAndFrameRect, AX=#winrect
+      END_IF
 
-        lda     #MGTK::notpencopy
-        jsr     SetFillMode
+        ;; Draw
+        ldx     #.sizeof(MGTK::Point)-1
+      DO
+        copy8   winrect,x, resize_box_params,x
+      WHILE dex : POS
+        CALL    SetFillMode, A=#MGTK::notpencopy
         TAIL_CALL DrawIcon, AX=#resize_box_params
-ret:    rts
+    END_IF
+
+        rts
 .endproc ; DrawOrEraseWinFrameImpl
 EraseWinframe := DrawOrEraseWinFrameImpl::erase
 DrawWinframe := DrawOrEraseWinFrameImpl::draw
@@ -9806,7 +9820,8 @@ check_win:
 
         jsr     SaveParamsAndStack ; restored by call below
         jsr     SetStandardPort
-        ;; TODO: Clarify dependency on `SetStandardPort`'s return value
+        ;; NOTE: `SetStandardPort` implicitly returns Z=0, which is
+        ;; needed to draw the scrollbar here.
         jsr     DrawOrEraseScrollbar
         jmp     RestoreParamsAndStack
 .endproc ; UpdateThumbImpl
