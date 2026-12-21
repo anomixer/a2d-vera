@@ -5985,7 +5985,7 @@ modifiers  .byte
 need_savebehind:
         .word   0
 
-        kMenuBarFirstItemLeft := 12 ; left edge of text
+        kMenuBarFirstItemLeft := 15 ; left edge of text
         kMenuBarItemSpacing   := 12 ; gap between items
         kMenuBarItemPadding   := 8  ; highlight area expands by this
 
