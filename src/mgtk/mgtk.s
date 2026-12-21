@@ -5014,23 +5014,15 @@ savesize        .word
         ;; --------------------------------------------------
 
         ldx     slot_num
-        jsr     FindMouse
+        jsr     FindMouse       ; X = found slot, 0 if none
 
-        bit     slot_num
-        bpl     found_mouse
-        txa
-    IF ZERO
+    IF bit slot_num : NS        ; bit7 set if mouse is required
+        txa                     ; 0 if not found
+      IF ZERO
         TAIL_CALL ExitWithCode, A=#MGTK::Error::no_mouse
+      END_IF
     END_IF
 
-        lda     slot_num
-        and     #$7F
-        beq     found_mouse
-        cpx     slot_num
-        beq     found_mouse
-        TAIL_CALL ExitWithCode, A=#$91
-
-found_mouse:
         stx     slot_num
 
         lda     #$80
@@ -5040,7 +5032,7 @@ found_mouse:
         bne     no_mouse
         bit     use_interrupts
         bpl     no_mouse
-        asl
+        asl                     ; A = $00
         sta     use_interrupts
 no_mouse:
 
