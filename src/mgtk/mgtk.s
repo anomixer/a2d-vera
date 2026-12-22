@@ -81,7 +81,7 @@ kScreenHeight   = 192
         glyph_widths    := $FB  ; address
         glyph_type      := $FD  ; 0=regular, $80=double width
         glyph_last      := $FE  ; last glyph index
-        glyph_height_p  := $FF  ; glyph height
+        glyph_height    := $FF  ; glyph height
 
 
 ;;; ============================================================
@@ -3114,50 +3114,47 @@ paint_poly_points:
         ;; Compute addresses of each row of the glyphs.
 prepare_font:
         ldy     #0              ; copy first 3 bytes of font defn (type, lastchar, height) to $FD-$FF
-:       lda     (current_textfont),y
-        sta     $FD,y
-        iny
-        cpy     #3
-        bne     :-
+    DO
+        copy8   (current_textfont),y, glyph_type,y
+    WHILE iny : Y <> #3
 
         cmp     #MGTK::kMaxFontHeight+1       ; if height >= 17, skip this next bit
         bcs     end
 
+        ;; Compute widths address
         ldax    current_textfont
         addax8  #3
         stax    glyph_widths    ; set $FB/$FC to start of widths
 
-        sec
-        adc     glyph_last
-        bcc     :+
-        inx
+        ;; Set AX to first row
+        jsr     advance_ptr
 
-:       ldy     #0              ; loop 0... height-1
-loop:   sta     glyph_row_lo,y
+        ;; Populate `glyph_row_lo`/`glyph_row_hi` tables
+        ldy     #0              ; loop 0... height-1
+    DO
+        sta     glyph_row_lo,y
         pha
         txa
         sta     glyph_row_hi,y
         pla
 
-        sec
-        adc     glyph_last
-        bcc     :+
-        inx
+        jsr     advance_ptr
 
-:       bit     glyph_type   ; ($80 = double width, so double the offset)
-        bpl     :+
-
-        sec
-        adc     glyph_last
-        bcc     :+
-        inx
-
-:       iny
-        cpy     glyph_height_p
-        bne     loop
+      IF bit glyph_type : NS ; ($80 = double width, so double the offset)
+        jsr     advance_ptr
+      END_IF
+    WHILE iny : Y <> glyph_height
         rts
 
 end:    TAIL_CALL ExitWithCode, A=#MGTK::Error::font_too_big
+
+advance_ptr:                    ; AX += `glyph_last`
+        sec
+        adc     glyph_last
+        bcc     :+
+        inx
+:
+        rts
 .endproc ; SetFontImpl
 
 glyph_row_lo:   .res    MGTK::kMaxFontHeight
@@ -3170,12 +3167,7 @@ glyph_row_hi:   .res    MGTK::kMaxFontHeight
 
 .proc TextWidthImpl
         jsr     MeasureText
-        ldy     #3              ; Store result (A,X) at params+3
-        sta     (params_addr),y
-        txa
-        iny
-        sta     (params_addr),y
-        rts
+        TAIL_CALL store_ax_at_params_y, Y=#3
 .endproc ; TextWidthImpl
 
         ;; Call with data at ($A1), length in $A3, result in (A,X)
@@ -3189,7 +3181,8 @@ glyph_row_hi:   .res    MGTK::kMaxFontHeight
         ldx     #0              ; X=lo
         ldy     #0
         sty     accum
-loop:   sty     pos
+    DO
+        sty     pos
         lda     (data),y
         tay
         txa
@@ -3199,9 +3192,7 @@ loop:   sty     pos
         inc     accum
 :       tax
         ldy     pos
-        iny
-        cpy     length
-        bne     loop
+    WHILE iny : Y <> length
         txa                     ; now A=lo
         RETURN  X=accum         ; A,X
 .endproc ; MeasureText
@@ -3214,12 +3205,7 @@ loop:   sty     pos
 .proc StringWidthImpl
         jsr     StringToText
         jsr     MeasureText
-        ldy     #2              ; Store result (A,X) at params+2
-        sta     (params_addr),y
-        txa
-        iny
-        sta     (params_addr),y
-        rts
+        TAIL_CALL store_ax_at_params_y, Y=#2
 .endproc ; StringWidthImpl
 
 ;;; Convert `DrawString` args to `DrawText` args
@@ -3244,7 +3230,7 @@ loop:   sty     pos
         ;;
         ;; Inputs:
         ;;    A,X = width
-        ;;    `glyph_height_p` = height
+        ;;    `glyph_height` = height
         ;;
 .proc SetTextBoundingRect
         subax8  #1
@@ -3257,7 +3243,7 @@ loop:   sty     pos
         ldx     current_penloc_y+1
         stx     bottom+1
         addax8  #1
-        subax8  glyph_height_p
+        subax8  glyph_height
         stax    top
         rts
 .endproc ; SetTextBoundingRect
@@ -3868,14 +3854,8 @@ loop:   lsr     params::switches ; shift low bit into carry
         lda     table,x
         rol     a
         tay                     ; y = table[x] * 2 + carry
-        bcs     store
-
         lda     $C000,y         ; display softswitches are R/W
-        bcc     :+
-
-store:  sta     $C000,y
-
-:       dex
+        dex
         bpl     loop
         rts
 
@@ -3920,15 +3900,17 @@ prepare_port:
         FALL_THROUGH_TO store_ax_at_params, AX=active_port
 .endproc ; GetPortImpl
 
-        ;; Store result (A,X) at params
+;;; Store result (A,X) at params
+;;; Output: A is the former X value, Z/N flags updated
 store_ax_at_params:
         ldy     #0
 
-        ;; Store result (A,X) at params+Y
+;;; Store result (A,X) at params+Y
+;;; Output: A is the former X value, Z/N flags updated
 store_ax_at_params_y:
         sta     (params_addr),y
-        txa
         iny
+        txa
         sta     (params_addr),y
         rts
 
@@ -4878,7 +4860,7 @@ savebehind_size:
 savebehind_usage:
         .word   0
 
-desktop_initialized_flag:
+desktop_initialized_flag:       ; bit7
         .byte   0
 
 save_p_reg:
@@ -4963,6 +4945,9 @@ savesize        .word
         ;; --------------------------------------------------
         ;; With ROM banked in, determine mouse scaling and VBL
 
+        ;; TODO: Really should init `mouse_scale_x`/`mouse_scale_y` here,
+        ;; in case `StartDeskTop` is used twice w/o reloading the binary.
+
         bit     RDLCRAM
         php
         bit     ROMIN2          ; Bank ROM
@@ -5026,8 +5011,9 @@ savesize        .word
 
         stx     slot_num
 
-        lda     #$80
-        sta     desktop_initialized_flag
+        ;; Set flag - now too late to `AttachDriver`
+        sec
+        ror     desktop_initialized_flag
 
         ldy     slot_num
     IF ZERO
@@ -5037,12 +5023,10 @@ savesize        .word
       END_IF
     END_IF
 
-        ldy     #params::slot_num - params
         lda     slot_num
-        sta     (params_addr),y
-        iny
-        lda     use_interrupts
-        sta     (params_addr),y
+        ldx     use_interrupts
+        .assert use_interrupts = slot_num + 1, error, "params must be adjacent"
+        CALL    store_ax_at_params_y, Y=#params::slot_num - params
 
     IF bit use_interrupts : NS
       IF bit op_sys : NS
@@ -5140,7 +5124,10 @@ is_pascal:
         lda     save_p_reg
         pha
         plp
-        copy8   #0, desktop_initialized_flag
+
+        ;; Clear flag
+        asl     desktop_initialized_flag
+
         rts
 .endproc ; StopDeskTopImpl
 
@@ -5316,6 +5303,7 @@ mouse_state  .word
         END_PARAM_BLOCK
 
     IF bit desktop_initialized_flag : NC
+        ;; BUG: This needs to set `mouse_hooked_flag`!
         copy16  params::hook, mouse_hook
         TAIL_CALL store_ax_at_params_y, AX=#mouse_state, Y=#2
     END_IF
@@ -6357,11 +6345,7 @@ not_found:
         lda     #0
         tax
 found:
-        ldy     #0
-        sta     (params_addr),y
-        iny
-        txa
-        sta     (params_addr),y
+        jsr     store_ax_at_params
         bne     HiliteMenuImpl::do_hilite
         rts
 .endproc ; MenuKeyImpl

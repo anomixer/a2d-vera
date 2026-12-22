@@ -700,7 +700,9 @@ Parameters:
 ```
 
 #### AttachDriver ($20)
-Install pointer driver; A=0 on success, $95 if mouse disabled
+Install alternate pointer driver. Must be called before desktop is initialized.
+
+> WARNING: The implementation appears to have a bug where a needed flag is not set. As it is not used in the original MouseDesk/Apple II DeskTop code it is unclear when this issue may have been introduced.
 
 Parameters:
 ```
@@ -1035,7 +1037,7 @@ Returns `Error::window_obscured` if the content area of the window is completely
 #### SetWinPort ($3D)
 Update port of window
 
-> NOTE: The implementation does not match the parameters given below and may potentially be buggy. As it is not used in the original MouseDesk/Apple II DeskTop code it is unclear when this issue may have been introduced.
+> WARNING: The implementation does not match the parameters given below and may potentially be buggy. As it is not used in the original MouseDesk/Apple II DeskTop code it is unclear when this issue may have been introduced.
 
 Parameters:
 ```
