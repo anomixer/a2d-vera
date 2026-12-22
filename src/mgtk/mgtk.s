@@ -176,7 +176,7 @@ rts1:   rts
         txs
         ldy     #$FF
         rts
-.endproc
+.endproc ; ExitWithCode
 
 ;;; ============================================================
 ;;; Copy port params (36 bytes) to/from active port addr
@@ -1069,7 +1069,6 @@ offset2_addr    := *+1
 shift_bits_clc_jmp:
         clc
 
-shift_bits_jmp:
 shift_bits_jmp_addr := *+1
         jmp     shift_line_jmp  ; patched to DHGRShiftBits when needed
 .endproc ; DHGRGetSrcbits
@@ -1456,7 +1455,7 @@ on_screen:
         sta     DHGRStartFill::next_line_jmp_addr+1
         pla
         tax
-        copy16  start_fill_table,x, start_fill_jmp+1
+        copy16  start_fill_table,x, start_fill_jmp_addr
         copy16  shift_line_table,y, DHGRShiftBits::shift_line_jmp_addr
         rts
 .endproc ; SetDest
@@ -1661,6 +1660,11 @@ expanded_pattern:
         .assert * - expanded_pattern = 8, error, "pattern size"
 .endproc ; SetPatternImpl
 
+;;; ============================================================
+;;;
+;;; Drawing Commands
+;;;
+;;; ============================================================
 
 ;;; ============================================================
 ;;; FrameRect
@@ -1668,12 +1672,8 @@ expanded_pattern:
 ;;; 8 bytes of params, copied to $9F
 
 .proc FrameRectImpl
-PARAM_BLOCK params, $9F
-left   .word
-top    .word
-right  .word
-bottom .word
-END_PARAM_BLOCK
+
+        rect := $9F
 
         ldy     #3              ; # edges - 1
     DO
@@ -1682,12 +1682,12 @@ END_PARAM_BLOCK
 
         ;; `DrawLine` uses `left`/`top`/`right`/`bottom`, inflated by pen size
 
-        COPY_STRUCT MGTK::Rect, params, left
+        COPY_STRUCT MGTK::Rect, rect, left
 
         ldx     rect_sides,y
-        lda     params::left,x
+        lda     rect,x
         pha
-        lda     params::left+1,x
+        lda     rect+1,x
 
         ldx     rect_coords,y
         sta     left+1,x
@@ -1701,7 +1701,7 @@ END_PARAM_BLOCK
      WHILE dey : POS
 
         ;; Leaves top-left of rect as pen pos
-        COPY_STRUCT MGTK::Point, params::left, current_penloc
+        COPY_STRUCT MGTK::Point, rect, current_penloc
 .endproc ; FrameRectImpl
 prts:   rts
 
@@ -2870,7 +2870,6 @@ endloop:
 
         ;; Next poly
 next:
-        ;; ???
         ldx     #1
     DO
         copy8   vertex_ptr,x, params_addr,x ; pointer to next
@@ -3101,9 +3100,13 @@ paint_poly_points:
         DRAW_LINE_ABS_IMPL_do_draw_line := LineToImpl::do_draw_line
 
 ;;; ============================================================
-;;; SetFont
+;;;
+;;; Text Commands
+;;;
+;;; ============================================================
 
-.define kMaxFontHeight 16
+;;; ============================================================
+;;; SetFont
 
 .proc SetFontImpl
         copy16  params_addr, current_textfont ; set font to passed address
@@ -3117,7 +3120,7 @@ prepare_font:
         cpy     #3
         bne     :-
 
-        cmp     #kMaxFontHeight+1       ; if height >= 17, skip this next bit
+        cmp     #MGTK::kMaxFontHeight+1       ; if height >= 17, skip this next bit
         bcs     end
 
         ldax    current_textfont
@@ -3157,12 +3160,8 @@ loop:   sta     glyph_row_lo,y
 end:    TAIL_CALL ExitWithCode, A=#MGTK::Error::font_too_big
 .endproc ; SetFontImpl
 
-glyph_row_lo:
-        .byte   $00,$00,$00,$00,$00,$00,$00,$00
-        .byte   $00,$00,$00,$00,$00,$00,$00,$00
-glyph_row_hi:
-        .byte   $00,$00,$00,$00,$00,$00,$00,$00
-        .byte   $00,$00,$00,$00,$00,$00,$00,$00
+glyph_row_lo:   .res    MGTK::kMaxFontHeight
+glyph_row_hi:   .res    MGTK::kMaxFontHeight
 
 ;;; ============================================================
 ;;; TextWidth
@@ -3171,7 +3170,7 @@ glyph_row_hi:
 
 .proc TextWidthImpl
         jsr     MeasureText
-        ldy     #3              ; Store result (X,A) at params+3
+        ldy     #3              ; Store result (A,X) at params+3
         sta     (params_addr),y
         txa
         iny
@@ -3215,7 +3214,7 @@ loop:   sty     pos
 .proc StringWidthImpl
         jsr     StringToText
         jsr     MeasureText
-        ldy     #2              ; Store result (X,A) at params+2
+        ldy     #2              ; Store result (A,X) at params+2
         sta     (params_addr),y
         txa
         iny
@@ -3247,14 +3246,9 @@ loop:   sty     pos
         ;;    A,X = width
         ;;    `glyph_height_p` = height
         ;;
-.proc PenlocToBounds
+.proc SetTextBoundingRect
         subax8  #1
-        clc
-        adc     current_penloc_x
-        sta     right
-        txa
-        adc     current_penloc_x+1
-        sta     right+1
+        addax   current_penloc_x, right
 
         copy16  current_penloc_x, left
 
@@ -3266,7 +3260,7 @@ loop:   sty     pos
         subax8  glyph_height_p
         stax    top
         rts
-.endproc ; PenlocToBounds
+.endproc ; SetTextBoundingRect
 
 ;;; ============================================================
 
@@ -3356,7 +3350,7 @@ loop:   sty     pos
         sty     $A0
         sty     clipped_left
         sty     clipped_top
-        jsr     PenlocToBounds
+        jsr     SetTextBoundingRect
         jsr     ClipRect
         bcc     text_clipped
 
@@ -3441,7 +3435,7 @@ text_clip_ndbm:
         tax
         sta     LOWSCR,x       ; set starting page
         jsr     do_draw
-        sta     LOWSCR
+        sta     LOWSCR         ; default
 
         jsr     UnshieldCursorInternal
 
@@ -3456,25 +3450,10 @@ do_draw:
 
         ;; Calculate offsets to the draw and blit routines so that they draw
         ;; the exact number of needed lines.
-        lda     shifted_draw_line_table_low,x
-        sta     shifted_draw_jmp_addr
-        lda     shifted_draw_line_table_high,x
-        sta     shifted_draw_jmp_addr+1
-
-        lda     unshifted_draw_line_table_low,x
-        sta     unshifted_draw_jmp_addr
-        lda     unshifted_draw_line_table_high,x
-        sta     unshifted_draw_jmp_addr+1
-
-        lda     unmasked_blit_line_table_low,x
-        sta     unmasked_blit_jmp_addr
-        lda     unmasked_blit_line_table_high,x
-        sta     unmasked_blit_jmp_addr+1
-
-        lda     masked_blit_line_table_low,x
-        sta     masked_blit_jmp_addr
-        lda     masked_blit_line_table_high,x
-        sta     masked_blit_jmp_addr+1
+        copylohi shifted_draw_line_table_low,x,   shifted_draw_line_table_high,x,   shifted_draw_jmp_addr
+        copylohi unshifted_draw_line_table_low,x, unshifted_draw_line_table_high,x, unshifted_draw_jmp_addr
+        copylohi unmasked_blit_line_table_low,x,  unmasked_blit_line_table_high,x,  unmasked_blit_jmp_addr
+        copylohi masked_blit_line_table_low,x,    masked_blit_line_table_high,x,    masked_blit_jmp_addr
 
         sec
         stx     $80
@@ -3484,43 +3463,36 @@ do_draw:
         sta     clipped_top
         tay
 
-        ldx     #(kMaxFontHeight-1)*kShiftedDrawLineSize
+        ldx     #(MGTK::kMaxFontHeight-1)*kShiftedDrawLineSize
         sec
 
-:       lda     glyph_row_lo,y
-        sta     shifted_draw_linemax+1,x
-        lda     glyph_row_hi,y
-        sta     shifted_draw_linemax+2,x
+    DO
+        copy8   glyph_row_lo,y, shifted_draw_linemax+1,x
+        copy8   glyph_row_hi,y, shifted_draw_linemax+2,x
         txa
         sbc     #kShiftedDrawLineSize
         tax
         iny
-        dec     $80
-        bpl     :-
+    WHILE dec $80 : POS
 
         ldy     clipped_top
-        ldx     #(kMaxFontHeight-1)*kUnshiftedDrawLineSize
+        ldx     #(MGTK::kMaxFontHeight-1)*kUnshiftedDrawLineSize
         sec
-:       lda     glyph_row_lo,y
-        sta     unshifted_draw_linemax+1,x
-        lda     glyph_row_hi,y
-        sta     unshifted_draw_linemax+2,x
+    DO
+        copylohi glyph_row_lo,y, glyph_row_hi,y, unshifted_draw_linemax+1,x
         txa
         sbc     #kUnshiftedDrawLineSize
         tax
         iny
-        dec     $81
-        bpl     :-
-
-        ldy     top
-        ldx     #0
+     WHILE dec $81 : POS
 
         ;; Populate the pointers in vid_addrs_table for the lines we are
         ;; going to be drawing to.
-text_dest_loop:
-        bit     current_mapwidth
-        bmi     text_dest_dhgr
-
+        ldy     top
+        ldx     #0
+    DO
+      IF bit current_mapwidth : NC
+        ;; Draw to NDBM
         lda     vid_addr
         clc
         adc     current_mapwidth
@@ -3531,9 +3503,10 @@ text_dest_loop:
         adc     #0
         sta     vid_addr+1
         sta     vid_addrs_table+1,x
-        bne     text_dest_next
+        bne     text_dest_next  ; always
+      END_IF
 
-text_dest_dhgr:
+        ;; Draw to DHGR
         lda     hires_table_lo,y
         clc
         adc     left_bytes
@@ -3544,38 +3517,40 @@ text_dest_dhgr:
         sta     vid_addrs_table+1,x
 
 text_dest_next:
-        cpy     bottom
-        beq     :+
-        iny
-        inx
-        inx
-        bne     text_dest_loop
-:
+        IF Y = bottom \
+          BREAK
+    WHILE iny : inx : inx : NOT ZERO
 
-        ldx     #15
+        ldx     #MGTK::kMaxFontHeight-1
         lda     #0
-:       sta     text_bits_buf,x
-        dex
-        bpl     :-
+
+    DO
+        sta     text_bits_buf,x
+    WHILE dex : POS
+
         sta     doublewidth_flag
         sta     shift_aux_ptr               ; zero
-        lda     #$80
-        sta     shift_main_ptr
 
+        copy8   #$80, shift_main_ptr
+
+        ;; Loop over characters in text
         ldy     text_index
-next_glyph:
+    DO
         lda     (text_addr),y
         tay
 
         bit     doublewidth_flag
-        bpl     :+
+      IF NS
+        ;; second half
         sec
         adc     glyph_last
-:
+      END_IF
+
         tax
-        lda     (glyph_widths),y
+        lda     (glyph_widths),y ; A = glyph width
         beq     zero_width_glyph
 
+        ;; Aligned with byte boundary, or is shift needed?
         ldy     left_mod14
         bne     shifted_draw
 
@@ -3585,12 +3560,12 @@ unshifted_draw_jmp_addr := *+1
         jmp     unshifted_draw_linemax           ; patched to jump into following block
 
 
-        ;; Unrolled loop from kMaxFontHeight-1 down to 0
+        ;; Unrolled loop from MGTK::kMaxFontHeight-1 down to 0
 unshifted_draw_linemax:
-        .repeat kMaxFontHeight, line
-        .ident (.sprintf ("unshifted_draw_line_%d", kMaxFontHeight-line-1)):
+        .repeat MGTK::kMaxFontHeight, line
+        .ident (.sprintf ("unshifted_draw_line_%d", MGTK::kMaxFontHeight-line-1)):
 :       lda     $FFFF,x
-        sta     text_bits_buf+kMaxFontHeight-line-1
+        sta     text_bits_buf+MGTK::kMaxFontHeight-line-1
 
         .ifndef kUnshiftedDrawLineSize
         kUnshiftedDrawLineSize := * - :-
@@ -3602,7 +3577,7 @@ unshifted_draw_linemax:
 
 
 zero_width_glyph:
-        jmp     do_blit
+        jmp     done_glyph
 
 
         ;; Transfer one column of one glyph, shifting it into
@@ -3616,17 +3591,17 @@ shifted_draw_jmp_addr := *+1
         jmp     shifted_draw_linemax      ; patched to jump into following block
 
 
-        ;; Unrolled loop from kMaxFontHeight-1 down to 0
+        ;; Unrolled loop from MGTK::kMaxFontHeight-1 down to 0
 shifted_draw_linemax:
-        .repeat kMaxFontHeight, line
-        .ident (.sprintf ("shifted_draw_line_%d", kMaxFontHeight-line-1)):
+        .repeat MGTK::kMaxFontHeight, line
+        .ident (.sprintf ("shifted_draw_line_%d", MGTK::kMaxFontHeight-line-1)):
 
 :       ldy     $FFFF,x             ; All of these $FFFFs are modified
         lda     (shift_main_ptr),y
-        sta     text_bits_buf+16+kMaxFontHeight-line-1
+        sta     text_bits_buf+16+MGTK::kMaxFontHeight-line-1
         lda     (shift_aux_ptr),y
-        ora     text_bits_buf+kMaxFontHeight-line-1
-        sta     text_bits_buf+kMaxFontHeight-line-1
+        ora     text_bits_buf+MGTK::kMaxFontHeight-line-1
+        sta     text_bits_buf+MGTK::kMaxFontHeight-line-1
 
         .ifndef kShiftedDrawLineSize
         kShiftedDrawLineSize := * - :-
@@ -3636,26 +3611,24 @@ shifted_draw_linemax:
 
         .endrepeat
 
-
-do_blit:
-        bit     doublewidth_flag
-        bpl     :+
-
+done_glyph:
+    IF bit doublewidth_flag : NS
         inc     text_index             ; completed a double-width glyph
         lda     #0
         sta     doublewidth_flag
         lda     remaining_width
         bne     advance_x              ; always
+    END_IF
 
-:       txa
+        txa
         tay
         lda     (glyph_widths),y
-        cmp     #8
-        bcs     :+
+    IF A < #8
         inc     text_index             ; completed a single-width glyph
-        bcc     advance_x
+        bcc     advance_x              ; always
+    END_IF
 
-:       sbc     #7
+        sbc     #7
         sta     remaining_width
         ror     doublewidth_flag       ; will set to negative
         lda     #7                     ; did the first 7 pixels of a
@@ -3668,8 +3641,8 @@ advance_x:
         sta     left_mod14
 
 L5BFF:  ldy     text_index
-        cpy     text_len
-        jne     next_glyph
+    WHILE Y <> text_len
+
         ldy     $A0
 
 jmp_last_blit:
@@ -3692,13 +3665,13 @@ unmasked_blit_jmp_addr := *+1
 
 ;;; Per JB: "looks like the quickdraw fast-path draw unclipped pattern slab"
 
-        ;; Unrolled loop from kMaxFontHeight-1 down to 0
+        ;; Unrolled loop from MGTK::kMaxFontHeight-1 down to 0
 unmasked_blit_linemax:
-        .repeat kMaxFontHeight, line
-        .ident (.sprintf ("unmasked_blit_line_%d", kMaxFontHeight-line-1)):
-:       lda     text_bits_buf+kMaxFontHeight-line-1
+        .repeat MGTK::kMaxFontHeight, line
+        .ident (.sprintf ("unmasked_blit_line_%d", MGTK::kMaxFontHeight-line-1)):
+:       lda     text_bits_buf+MGTK::kMaxFontHeight-line-1
         eor     current_textback
-        sta     (vid_addrs_table + 2*(kMaxFontHeight-line-1)),y
+        sta     (vid_addrs_table + 2*(MGTK::kMaxFontHeight-line-1)),y
 
         .ifndef kUnmaskedBlitLineSize
         kUnmaskedBlitLineSize := * - :-
@@ -3757,16 +3730,16 @@ masked_blit_jmp_addr := *+1
 
 ;;; Per JB: "looks like the quickdraw slow-path draw clipped pattern slab"
 
-        ;; Unrolled loop from kMaxFontHeight-1 down to 0
+        ;; Unrolled loop from MGTK::kMaxFontHeight-1 down to 0
 masked_blit_linemax:
-        .repeat kMaxFontHeight, line
-        .ident (.sprintf ("masked_blit_line_%d", kMaxFontHeight-line-1)):
-:       lda     text_bits_buf+kMaxFontHeight-line-1
+        .repeat MGTK::kMaxFontHeight, line
+        .ident (.sprintf ("masked_blit_line_%d", MGTK::kMaxFontHeight-line-1)):
+:       lda     text_bits_buf+MGTK::kMaxFontHeight-line-1
         eor     current_textback
-        eor     (vid_addrs_table + 2*(kMaxFontHeight-line-1)),y
+        eor     (vid_addrs_table + 2*(MGTK::kMaxFontHeight-line-1)),y
         and     blit_mask
-        eor     (vid_addrs_table + 2*(kMaxFontHeight-line-1)),y
-        sta     (vid_addrs_table + 2*(kMaxFontHeight-line-1)),y
+        eor     (vid_addrs_table + 2*(MGTK::kMaxFontHeight-line-1)),y
+        sta     (vid_addrs_table + 2*(MGTK::kMaxFontHeight-line-1)),y
 
         .ifndef kMaskedBlitLineSize
         kMaskedBlitLineSize := * - :-
@@ -3780,42 +3753,42 @@ masked_blit_linemax:
 
 
 shifted_draw_line_table_low:
-        .repeat kMaxFontHeight, line
+        .repeat MGTK::kMaxFontHeight, line
         .byte   <.ident (.sprintf ("shifted_draw_line_%d", line))
         .endrepeat
 
 shifted_draw_line_table_high:
-        .repeat kMaxFontHeight, line
+        .repeat MGTK::kMaxFontHeight, line
         .byte   >.ident (.sprintf ("shifted_draw_line_%d", line))
         .endrepeat
 
 unshifted_draw_line_table_low:
-        .repeat kMaxFontHeight, line
+        .repeat MGTK::kMaxFontHeight, line
         .byte   <.ident (.sprintf ("unshifted_draw_line_%d", line))
         .endrepeat
 
 unshifted_draw_line_table_high:
-        .repeat kMaxFontHeight, line
+        .repeat MGTK::kMaxFontHeight, line
         .byte   >.ident (.sprintf ("unshifted_draw_line_%d", line))
         .endrepeat
 
 unmasked_blit_line_table_low:
-        .repeat kMaxFontHeight, line
+        .repeat MGTK::kMaxFontHeight, line
         .byte   <.ident (.sprintf ("unmasked_blit_line_%d", line))
         .endrepeat
 
 unmasked_blit_line_table_high:
-        .repeat kMaxFontHeight, line
+        .repeat MGTK::kMaxFontHeight, line
         .byte   >.ident (.sprintf ("unmasked_blit_line_%d", line))
         .endrepeat
 
 masked_blit_line_table_low:
-        .repeat kMaxFontHeight, line
+        .repeat MGTK::kMaxFontHeight, line
         .byte   <.ident (.sprintf ("masked_blit_line_%d", line))
         .endrepeat
 
 masked_blit_line_table_high:
-        .repeat kMaxFontHeight, line
+        .repeat MGTK::kMaxFontHeight, line
         .byte   >.ident (.sprintf ("masked_blit_line_%d", line))
         .endrepeat
 
@@ -3839,6 +3812,11 @@ poly_maxima_xl_table:
 poly_maxima_xh_table:
         .res    16
 
+;;; ============================================================
+;;;
+;;; Graphics Primitives Initialization
+;;;
+;;; ============================================================
 
 ;;; ============================================================
 ;;; InitGraf
@@ -3853,7 +3831,7 @@ poly_maxima_xh_table:
         ldx     #.sizeof(MGTK::GrafPort)-1
     DO
         lda     standard_port,x
-        sta     $8A,x
+        sta     left - MGTK::GrafPort::maprect,x ; populate `left` etc for `PaintRectImpl` below
         sta     current_grafport,x
     WHILE dex : POS
 
@@ -3905,13 +3883,19 @@ table:  .byte   <(TXTCLR / 2), <(MIXCLR / 2), <(LOWSCR / 2), <(LORES / 2)
 .endproc ; SetSwitchesImpl
 
 ;;; ============================================================
+;;;
+;;; GrafPort Commands
+;;;
+;;; ============================================================
+
+;;; ============================================================
 ;;; SetPort
 
 .proc SetPortImpl
         FALL_THROUGH_TO assign_and_prepare_port, AX=params_addr
 .endproc ; SetPortImpl
 
-        ;; Call with port address in (X,A)
+        ;; Call with port address in (A,X)
 assign_and_prepare_port:
         stax    active_port
         FALL_THROUGH_TO prepare_port
@@ -3933,15 +3917,15 @@ prepare_port:
 
 .proc GetPortImpl
         jsr     ApplyPortToActivePort
-        FALL_THROUGH_TO store_xa_at_params, AX=active_port
+        FALL_THROUGH_TO store_ax_at_params, AX=active_port
 .endproc ; GetPortImpl
 
-        ;; Store result (X,A) at params
-store_xa_at_params:
+        ;; Store result (A,X) at params
+store_ax_at_params:
         ldy     #0
 
-        ;; Store result (X,A) at params+Y
-store_xa_at_y:
+        ;; Store result (A,X) at params+Y
+store_ax_at_params_y:
         sta     (params_addr),y
         txa
         iny
@@ -3959,6 +3943,12 @@ loop:   lda     standard_port,y
         bpl     loop
 .endproc ; InitPortImpl
 rts3:   rts
+
+;;; ============================================================
+;;;
+;;; Utility Commands
+;;;
+;;; ============================================================
 
 ;;; ============================================================
 ;;; SetZP1
@@ -4101,6 +4091,12 @@ active_saved:           ; saved copy of $F4...$FF when ZP swapped
 zp_saved:               ; top half of ZP for when preserve_zp_flag set
         .res    128, 0
 
+;;; ============================================================
+;;;
+;;; Cursor Manager
+;;;
+;;; ============================================================
+
         ;; cursor shown/hidden flags/counts
 cursor_flag:                    ; high bit clear if cursor drawn, set if not drawn
         .byte   0
@@ -4242,7 +4238,6 @@ system_cursor_table_hi: .byte   >pointer_cursor, >ibeam_cursor, >watch_cursor
 
 ;;; ============================================================
 ;;; SetCursor
-
 
 .proc SetCursorImpl
         php
@@ -4760,8 +4755,7 @@ mouse_moved:
 ;;; ============================================================
 
 .proc ReadMousePos
-        ldy     #READMOUSE
-        jsr     CallMouse
+        CALL    CallMouse, Y=#READMOUSE
     IF bit mouse_hooked_flag : NC
         ldx     mouse_firmware_hi
         lda     MOUSE_X_LO->$C000,x
@@ -4810,8 +4804,7 @@ mouse_moved:
 ;;; GetCursorAdr
 
 .proc GetCursorAdrImpl
-        ldax    active_cursor
-        jmp     store_xa_at_params
+        TAIL_CALL store_ax_at_params, AX=active_cursor
 .endproc ; GetCursorAdrImpl
 
 ;;; ============================================================
@@ -4861,6 +4854,11 @@ rts4:   rts
         jmp     (mouse_hook)
 .endproc ; CallMouse
 
+;;; ============================================================
+;;;
+;;; MouseGraphics Initialization
+;;;
+;;; ============================================================
 
 ;;; Init parameters
 
@@ -4910,8 +4908,7 @@ savesize        .word
 
         COPY_BYTES 5, params::machine, machid
 
-        lda     #$7F
-        sta     standard_port::textback
+        copy8   #$7F, standard_port::textback ; black on white
 
         copy16  params::sysfontptr, standard_port::textfont
         copy16  params::savearea, savebehind_buffer
@@ -4919,6 +4916,9 @@ savesize        .word
 
         jsr     SetIRQMode
         jsr     SetOpSys
+
+        ;; --------------------------------------------------
+        ;; Stuff based on font height
 
         ldy     #MGTK::Font::height
         lda     (params::sysfontptr),y
@@ -5012,6 +5012,7 @@ savesize        .word
       END_IF
 
         ;; --------------------------------------------------
+        ;; Mouse & Interrupts
 
         ldx     slot_num
         jsr     FindMouse       ; X = found slot, 0 if none
@@ -5029,12 +5030,12 @@ savesize        .word
         sta     desktop_initialized_flag
 
         ldy     slot_num
-        bne     no_mouse
-        bit     use_interrupts
-        bpl     no_mouse
+    IF ZERO
+      IF bit use_interrupts : NS
         asl                     ; A = $00
         sta     use_interrupts
-no_mouse:
+      END_IF
+    END_IF
 
         ldy     #params::slot_num - params
         lda     slot_num
@@ -5042,36 +5043,38 @@ no_mouse:
         iny
         lda     use_interrupts
         sta     (params_addr),y
-        bit     use_interrupts
-        bpl     no_irq
-        bit     op_sys
-        bpl     no_irq
 
+    IF bit use_interrupts : NS
+      IF bit op_sys : NS
         MLI_CALL ALLOC_INTERRUPT, alloc_interrupt_params
+      END_IF
+    END_IF
 
-no_irq:
         ldy     #SETMOUSE
         lda     #1
 
-        bit     use_interrupts
-        bpl     :+
+    IF bit use_interrupts : NS
         cli
         ora     #8
-:
+    END_IF
+
         jsr     CallMouseWithROMBankedIn ; ensure `VERSION` is accurate
+
+        ;; --------------------------------------------------
+        ;; Final Initialization
 
         jsr     InitGrafImpl
         jsr     SetPointerCursor
         jsr     FlushEventsImpl
 
-        lda     #0
-        sta     current_window+1
+        copy8   #0, current_window+1
 
-reset_desktop:
+        FALL_THROUGH_TO PaintDeskTop
+.endproc ; StartDeskTopImpl
+
+.proc PaintDeskTop
         jsr     SaveParamsAndStack ; restored by call below
         jsr     SetDesktopPort
-
-        ;; TODO: Consider clearing `KBDSTRB` to avoid lingering keypresses.
 
         ;; Fills the desktop background on startup (menu left black)
         MGTK_CALL MGTK::SetPattern, desktop_pattern
@@ -5124,11 +5127,8 @@ is_pascal:
 ;;; StopDeskTop
 
 .proc StopDeskTopImpl
-        ldy     #SETMOUSE
-        lda     #MOUSE_MODE_OFF
-        jsr     CallMouse
-        ldy     #SERVEMOUSE
-        jsr     CallMouse
+        CALL    CallMouse, Y=#SETMOUSE, A=#MOUSE_MODE_OFF
+        CALL    CallMouse, Y=#SERVEMOUSE
 
     IF bit use_interrupts : NS
       IF bit op_sys : NS
@@ -5317,14 +5317,17 @@ mouse_state  .word
 
     IF bit desktop_initialized_flag : NC
         copy16  params::hook, mouse_hook
-
-        ldax    #mouse_state
-        ldy     #2
-        jmp     store_xa_at_y
+        TAIL_CALL store_ax_at_params_y, AX=#mouse_state, Y=#2
     END_IF
 
         TAIL_CALL ExitWithCode, A=#MGTK::Error::desktop_already_initialized
 .endproc ; AttachDriverImpl
+
+;;; ============================================================
+;;;
+;;; Event Manager
+;;;
+;;; ============================================================
 
 ;;; ============================================================
 ;;; PeekEvent / GetEvent
@@ -5574,8 +5577,7 @@ body:                           ; returned by GetIntHandler
 
         COPY_BYTES 9, $82, int_stash_zp ; preserve 9 bytes of ZP
 
-        ldy     #SERVEMOUSE
-        jsr     CallMouse
+        CALL    CallMouse, Y=#SERVEMOUSE
         bcs     :+
         jsr     CheckEventsImpl::irq_entry
         clc
@@ -5605,8 +5607,7 @@ body:                           ; returned by GetIntHandler
 ;;; GetIntHandler
 
 .proc GetIntHandlerImpl
-        ldax    #InterruptHandler::body
-        jmp     store_xa_at_params
+        TAIL_CALL store_ax_at_params, AX=#InterruptHandler::body
 .endproc ; GetIntHandlerImpl
 
 ;;; ============================================================
@@ -5636,8 +5637,6 @@ eventbuf:
         lda     #0
         sta     eventbuf_tail
         sta     eventbuf_head
-        ;; TODO: Consider clearing `KBDSTRB` to avoid a race where the
-        ;; keypress hasn't been seen yet when `FlushEvents` is called.
         plp
         rts
 .endproc ; FlushEventsImpl
@@ -5694,6 +5693,10 @@ handle_keys     .byte
         rts
 .endproc ; SetKeyEventImpl
 
+;;; ============================================================
+;;;
+;;; Menu Manager
+;;;
 ;;; ============================================================
 
 ;;; Menu drawing metrics
@@ -6534,7 +6537,7 @@ event_loop_recheck:
        IF ZERO
         ;; Cancel - just exit with 0,0
         tax
-        jmp     store_xa_at_params
+        jmp     store_ax_at_params
        END_IF
 
         ldx     sel_menu_index
@@ -6548,7 +6551,7 @@ event_loop_recheck:
        END_IF
         pla                     ; A = menu id
         ldx     sel_menu_item_index
-        jmp     store_xa_at_params
+        jmp     store_ax_at_params
       END_IF
 
         ;; Did `sel_menu_index` change?
@@ -6613,7 +6616,7 @@ restore:
     IF NOT ZERO
         lda     cur_open_menu_id
     END_IF
-        jmp     store_xa_at_params
+        jmp     store_ax_at_params
 
         ;; --------------------------------------------------
         ;; Over an item in the menu bar
@@ -7243,7 +7246,7 @@ ShowMenu := HideOrShowMenuImpl::show_menu
 
         MGTK_CALL MGTK::PaintRect, menu_fill_rect
         rts
-.endproc ; PaintMenuRect
+.endproc ; PaintMenuFillRect
 
 .proc DrawFiller
         ldy     sysfont_height
@@ -7354,6 +7357,12 @@ mark_char  .byte
         sta     curmenuitem::options
         jmp     PutMenuItem
 .endproc ; SetMarkImpl
+
+;;; ============================================================
+;;;
+;;; Window Manager
+;;;
+;;; ============================================================
 
 .struct Bitmap
 xcoord  .word
@@ -7929,7 +7938,7 @@ draw:
 
         jsr     GetWinTitleBarRect
         jsr     CenterTitleText
-        jsr     PenlocToBounds  ; inits `left` and `right`
+        jsr     SetTextBoundingRect  ; inits `left` and `right`
 
         ;; ----------------------------------------
         ;; Draw stripes to left of title
@@ -8108,7 +8117,8 @@ h_no_v:
 EraseWinframe := DrawOrEraseWinFrameImpl::erase
 DrawWinframe := DrawOrEraseWinFrameImpl::draw
 
-
+;;; Set pen location for current window title
+;;; Output: AX = title width
 .proc CenterTitleText
         text_width = $82
 
@@ -8177,8 +8187,7 @@ return_result:
         copy16  params_addr_save, params_addr
 
         plax
-        ldy     #params::which_area - params
-        jmp     store_xa_at_y
+        TAIL_CALL store_ax_at_params_y, Y=#params::which_area - params
 
 not_menubar:
         lda     #0              ; first window we see is the selected one
@@ -8288,9 +8297,7 @@ not_selected:
 
 .proc SelectWindowImpl
         jsr     WindowByIdOrExit
-    IF A = current_window
-        RTS_IF X = current_window+1
-    END_IF
+        RTS_IF A = current_window AND X = current_window+1
 
         jsr     LinkWindow
 do_select_win:
@@ -8349,9 +8356,7 @@ do_select_win   := SelectWindowImpl::do_select_win
         ptr := $A9
 
         jsr     WindowByIdOrExit
-        ldax    ptr
-        ldy     #1
-        jmp     store_xa_at_y
+        TAIL_CALL store_ax_at_params_y, AX=ptr, y=#1
 .endproc ; GetWinPtrImpl
 
 ;;; ============================================================
@@ -8439,7 +8444,6 @@ err_obscured:
 win_id    .byte
 win_port  .addr
         END_PARAM_BLOCK
-
 
         jsr     ApplyPortToActivePort
 
@@ -8871,7 +8875,7 @@ DragWindowImpl_drag_or_grow := DragWindowImpl::drag_or_grow
         jsr     LinkWindow
 
         jmp     CloseAllImpl
-:       jmp     StartDeskTopImpl::reset_desktop
+:       jmp     PaintDeskTop
 .endproc ; CloseAllImpl
 
 
@@ -9082,6 +9086,12 @@ windowy         .word           ; out
         sta     bits_addr+1
         jmp     BitBltImpl
 .endproc ; DrawIcon
+
+;;; ============================================================
+;;;
+;;; Control Manager
+;;;
+;;; ============================================================
 
 ;;; ============================================================
 ;;; ActivateCtl
@@ -9655,8 +9665,7 @@ drag_done:
 :
         ldx     #1              ; (out) thumbmoved
 store:
-        ldy     #params::thumbpos - params
-        jmp     store_xa_at_y
+        TAIL_CALL store_ax_at_params_y, Y=#params::thumbpos - params
 .endproc ; TrackThumbImpl
 
 
@@ -9819,6 +9828,12 @@ check_win:
 .endproc ; UpdateThumbImpl
 
 ;;; ============================================================
+;;;
+;;; Miscellaneous
+;;;
+;;; ============================================================
+
+;;; ============================================================
 ;;; KeyboardMouse
 
 ;;; 1 byte of params, copied to $82
@@ -9884,15 +9899,13 @@ kbd_mouse_next_status: .byte $00
         tya
         sta     MOUSE_Y_HI->$C000,x
 
-        ldy     #POSMOUSE
-        jmp     CallMouse
+        TAIL_CALL CallMouse, Y=#POSMOUSE
 
 no_firmware:
         jsr     SetMouseCoords
         bit     mouse_hooked_flag
         bpl     not_hooked
-        ldy     #POSMOUSE
-        jmp     CallMouse
+        TAIL_CALL CallMouse, Y=#POSMOUSE
 
 not_hooked:
         rts
@@ -10189,6 +10202,7 @@ beeploop:
 
 kMinKbdDragPosLeft = 35
 kMinKbdDragPosRight = 8
+kKbdDragPosTop = 5
 
 
 .proc KbdWinDragOrGrow
@@ -10255,22 +10269,23 @@ do_drag:
         ;;beq     no_dialog
         .assert MGTK::Option::dialog_box = 1, error, "dialog_box must be 1"
         lsr
-        bcc     no_dialog
-
+    IF CS
         ;;ldx     #kKeyboardMouseStateInactive
         .assert kKeyboardMouseStateInactive = 0, error, "kKeyboardMouseStateInactive must be 0"
         stx     kbd_mouse_state
         TAIL_CALL ExitWithCode, A=#MGTK::Error::window_not_draggable
+    END_IF
 
-no_dialog:
-dragloop:
+        ;; Position cursor relative to win by (kMinKbdDragPosLeft, kKbdDragPosTop)
+
+    DO                          ; loop over dimensions
         clc
         lda     winrect::x1,x
-        cpx     #2
-        beq     is_y
-        adc     #kMinKbdDragPosLeft - 5
+      IF X <> #2
+        adc     #kMinKbdDragPosLeft - kKbdDragPosTop
+      END_IF
+        adc     #kKbdDragPosTop
 
-is_y:   adc     #5
         sta     kbd_mouse_x,x
         sta     drag_initialpos,x
         sta     drag_curpos,x
@@ -10280,14 +10295,11 @@ is_y:   adc     #5
         sta     kbd_mouse_x+1,x
         sta     drag_initialpos+1,x
         sta     drag_curpos+1,x
-        inx
-        inx
-        cpx     #4
-        bcc     dragloop
+    WHILE inx : inx : X < #4
 
+        ;; Clamp mininum X to 0
         bit     kbd_mouse_x+1
-        bpl     xpositive
-
+    IF NEG
         ldx     #1
         lda     #0
 :       sta     kbd_mouse_x,x
@@ -10295,8 +10307,8 @@ is_y:   adc     #5
         sta     drag_curpos,x
         dex
         bpl     :-
+    END_IF
 
-xpositive:
         jsr     PositionKbdMouse
         jsr     StashCursor
         plp
@@ -10313,7 +10325,7 @@ xpositive:
 
     IF NEG
         ;; Negative offset - if wrapped, clamp to 0
-      IF A >= #<kScreenHeight
+      IF A >= #kScreenHeight
         lda     #0
         sta     kbd_mouse_y
       END_IF
@@ -10330,12 +10342,7 @@ pos:    jmp     PositionKbdMouse
 .endproc ; KbdMouseAddToY
 
 .proc KbdMouseAddToX
-        clc
-        adc     kbd_mouse_x
-        sta     kbd_mouse_x
-        txa
-        adc     kbd_mouse_x+1
-        sta     kbd_mouse_x+1
+        addax   kbd_mouse_x
 
     IF NEG
         lda     #0
@@ -10345,12 +10352,10 @@ pos:    jmp     PositionKbdMouse
     END_IF
 
         ;; Positive offset - if beyond screen, clamp to max
-        lda     kbd_mouse_x
-        cmp     #<(kScreenWidth-1)
-        lda     kbd_mouse_x+1
-        sbc     #>(kScreenWidth-1)
+        ucmp16  kbd_mouse_x, #kScreenWidth-1
 
     IF POS
+        ;; TODO: copy16
         lda     #>(kScreenWidth-1)
         sta     kbd_mouse_x+1
         lda     #<(kScreenWidth-1)
@@ -10383,32 +10388,26 @@ kMouseKeysDeltaY = 4
 ;;; Used by both `kKeyboardMouseStateMouseKeys` and `kKeyboardMouseStateForced`
 .proc MousekeysInput
     IF A = #CHAR_UP
-        lda     #AS_BYTE{-kMouseKeysDeltaY}
-        jmp     KbdMouseAddToY
+        TAIL_CALL KbdMouseAddToY, A=#AS_BYTE{-kMouseKeysDeltaY}
     END_IF
 
     IF A = #CHAR_DOWN
-        lda     #kMouseKeysDeltaY
-        jmp     KbdMouseAddToY
+        TAIL_CALL KbdMouseAddToY, A=#kMouseKeysDeltaY
     END_IF
 
     IF A = #CHAR_RIGHT
         jsr     KbdMouseDragCheckXmax ; If dragging window, maybe slip it
-        bcc     :+              ; mouse didn't move, but window did
-
-        ldax    #kMouseKeysDeltaX
-        jsr     KbdMouseAddToX
-:
+      IF CS                     ; mouse didn't move, but window did
+        CALL    KbdMouseAddToX, AX=#kMouseKeysDeltaX
+      END_IF
         jmp     PositionKbdMouse
     END_IF
 
     IF A = #CHAR_LEFT
         jsr     KbdMouseDragCheckXmin ; If dragging window, maybe slip it
-        bcc     :+              ; mouse didn't move, but window did
-
-        ldax    #AS_WORD{-kMouseKeysDeltaX}
-        jsr     KbdMouseAddToX
-:
+      IF CS                     ; mouse didn't move, but window did
+        CALL    KbdMouseAddToX, AX=#AS_WORD{-kMouseKeysDeltaX}
+      END_IF
         jmp     PositionKbdMouse
     END_IF
 
@@ -10426,7 +10425,7 @@ force_tracking_change:
 
 
 ;;; When dragging a window (so `kbd_mouse_state` is set to
-;;; `kKeyboardMouseStateForced` and `drag_resize_flag` unset, this
+;;; `kKeyboardMouseStateForced` and `drag_resize_flag` unset), this
 ;;; enables the window to be moved (horizontally) further offscreen
 ;;; using the keyboard than would be possible if movement stopped when
 ;;; the cursor hit the edge of the screen. Rather than just stopping,
@@ -10549,10 +10548,8 @@ x_exponent      .byte
 y_exponent      .byte
         END_PARAM_BLOCK
 
-        lda     params::x_exponent
-        sta     mouse_scale_x
-        lda     params::y_exponent
-        sta     mouse_scale_y
+        copy8   params::x_exponent, mouse_scale_x
+        copy8   params::y_exponent, mouse_scale_y
 
 set_clamps:
         bit     no_mouse_flag   ; called after INITMOUSE
@@ -10562,17 +10559,16 @@ set_clamps:
         iny
         lda     clamp_x_table_low,y
         ldx     clamp_x_table_high,y
-        ldy     #CLAMP_X
-        jsr     set_clamp
+        CALL    set_clamp, Y=#CLAMP_X
 
         ldy     mouse_scale_y
         iny
         lda     clamp_y_table_low,y
         ldx     clamp_y_table_high,y
-        ldy     #CLAMP_Y
-        FALL_THROUGH_TO set_clamp
+        FALL_THROUGH_TO set_clamp, Y=#CLAMP_Y
 
 set_clamp:
+        ;; max (AX)
         sta     mouse_y
         stx     mouse_y+1
     IF bit mouse_hooked_flag : NC
@@ -10580,6 +10576,7 @@ set_clamp:
         stx     CLAMP_MAX_HI
     END_IF
 
+        ;; min (0)
         lda     #0
         sta     mouse_x
         sta     mouse_x+1
@@ -10589,8 +10586,7 @@ set_clamp:
     END_IF
 
         tya                     ; CLAMP_X or CLAMP_Y
-        ldy     #CLAMPMOUSE
-        jmp     CallMouse
+        TAIL_CALL CallMouse, Y=#CLAMPMOUSE
 
 end:    rts
 
@@ -10627,12 +10623,10 @@ check:  jsr     CheckMouseInA
         rts
 
 found:
-        ldy     #INITMOUSE
-        jsr     CallMouseWithROMBankedIn ; ensure `VERSION` is accurate
+        CALL CallMouseWithROMBankedIn, Y=#INITMOUSE ; ensure `VERSION` is accurate
 
         jsr     ScaleMouseImpl::set_clamps
-        ldy     #HOMEMOUSE
-        jsr     CallMouse
+        CALL    CallMouse, Y=#HOMEMOUSE
         lda     mouse_firmware_hi
         and     #$0F
         tax                     ; return with mouse slot in X
@@ -10677,14 +10671,11 @@ mouse_firmware_hi:           ; e.g. if mouse is in slot 4, this is $C4
 mouse_operand:               ; e.g. if mouse is in slot 4, this is $40
         .byte   0
 
-
-
 ;;; ============================================================
 ;;; GetDeskPat
 
 .proc GetDeskPatImpl
-        ldax    #desktop_pattern
-        jmp     store_xa_at_params
+        TAIL_CALL store_ax_at_params, AX=#desktop_pattern
 .endproc ; GetDeskPatImpl
 
 ;;; ============================================================
@@ -10692,10 +10683,9 @@ mouse_operand:               ; e.g. if mouse is in slot 4, this is $40
 
 .proc SetDeskPatImpl
         ldy     #.sizeof(MGTK::Pattern)-1
-:       lda     (params_addr),y
-        sta     desktop_pattern,y
-        dey
-        bpl     :-
+    DO
+        copy8   (params_addr),y, desktop_pattern,y
+    WHILE dey : POS
         rts
 .endproc ; SetDeskPatImpl
 
@@ -10771,7 +10761,7 @@ ydelta     .word
         dex
         bne     :-
 
-        ;; Add to x1 and y1; Y is 4...7
+        ;; Add to x2 and y2; Y is 4...7
         ldx     #2
 :       clc
         lda     (params::rect),y
@@ -11130,7 +11120,7 @@ iie_proc:
 ret:    rts
 
 ;;; --------------------------------------------------
-;;;IIgs
+;;; IIgs
 
 iigs_proc:
 :       bit RDVBLBAR            ; wait for end of VBL (if in it)

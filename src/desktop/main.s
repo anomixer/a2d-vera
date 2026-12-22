@@ -11852,7 +11852,7 @@ num_blocks:
           GOTO _KeyHandler
 
         jmp     _EventLoop
-.endproc ; _DialogRun
+.endproc ; _EventLoop
 
 ;;; Click handler for prompt dialog
 

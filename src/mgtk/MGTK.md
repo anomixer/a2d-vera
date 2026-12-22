@@ -679,8 +679,8 @@ Parameters:
 .byte       machine         ROM FBB3 ($06 = IIe or later)
 .byte       subid           ROM FBC0 ($EA = IIe, $E0 = IIe enh/IIgs, $00 = IIc/IIc+)
 .byte       op_sys          0=ProDOS, 1=Pascal
-.byte       slot_num:       Mouse slot, 0 = search (will be filled in)
-.byte       use_interrupts  0=passive, 1=interrupt
+.byte       slot_num:       (in/out) Mouse slot, 0 = search (will be filled in)
+.byte       use_interrupts  (in/out) 0=passive, 1=interrupt (if no mouse, will be set to 0)
 .addr       sysfontptr
 .addr       savearea        buffer for saving screen data (e.g. behind menus)
 .word       savesize        bytes
