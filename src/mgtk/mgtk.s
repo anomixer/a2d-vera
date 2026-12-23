@@ -12,10 +12,17 @@ kScreenHeight   = 192
 
 ;;; ZP Usage
 
+        ;; $00...$43 is used by text routines, but normally saved/restored
+        ;; $44...$80
+        ;; $80 points at the current call's passed parameter block
+        ;; $82...$CF are used for various temporary purposes during calls
+        ;; $D0...$FF is persistent state across calls (possible saved/restored)
+
         params_addr     := $80
 
-        ;; $8A initialized same way as current port (see $01 IMPL)
+        ;; TODO: Document temporary space usage more carefully
 
+        ;; $8A initialized same way as current port (see $01 IMPL)
 
         ;; $A8          - Menu count
 
@@ -26,6 +33,10 @@ kScreenHeight   = 192
         ;; $C7-$CE      - winrect (various uses)
 
         ;; $CF          - unused???
+
+        ;; ----------------------------------------
+        ;; Persistent State
+        ;; ----------------------------------------
 
         ;; $D0-$F3      - Current GrafPort
         ;;  $D0-$DF      - portmap
@@ -40,13 +51,14 @@ kScreenHeight   = 192
         ;;  $F0          - penmode
         ;;  $F1          - textback
         ;;  $F2-$F3      - textfont
-
-        ;;  $F4-$F5      - Active port (???)
-        ;;  $F6-$FA      - fill_eor_mask/x_offset/y_offset
-        ;;  $FB-$FC      - glyph widths
-        ;;  $FD          - font type (0=regular, $80=double width)
-        ;;  $FE          - last glyph index (count is this + 1)
-        ;;  $FF          - glyph height
+        ;; $F4-$F5      - active port address
+        ;; $F6          - fill_eor_mask
+        ;; $F7-$F8      - x_offset of viewport
+        ;; $F9-$FA      - y_offset of viewport
+        ;; $FB-$FC      - glyph widths
+        ;; $FD          - font type (0=regular, $80=double width)
+        ;; $FE          - last glyph index (count is this + 1)
+        ;; $FF          - glyph height
 
         current_grafport          := $D0
         current_portmap           := $D0
@@ -4844,16 +4856,12 @@ rts4:   rts
 
 ;;; Init parameters
 
-machid: .byte   0
-subid:  .byte   0
-op_sys: .byte   $00
-slot_num:
-        .byte   $00
-use_interrupts:
-        .byte   $00
-
-always_handle_irq:
-        .byte   $00
+is_prodos_flag:                 ; bit7
+        .byte   0
+use_interrupts:                 ; bit7
+        .byte   0
+always_handle_irq:              ; bit7
+        .byte   0
 
 savebehind_size:
         .word   0
@@ -4888,16 +4896,14 @@ savesize        .word
         pla
         sta     save_p_reg
 
-        COPY_BYTES 5, params::machine, machid
-
         copy8   #$7F, standard_port::textback ; black on white
 
         copy16  params::sysfontptr, standard_port::textfont
         copy16  params::savearea, savebehind_buffer
         copy16  params::savesize, savebehind_size
 
-        jsr     SetIRQMode
-        jsr     SetOpSys
+        CALL    SetIRQMode, A=params::use_irq
+        CALL    SetOpSys, A=params::op_sys
 
         ;; --------------------------------------------------
         ;; Stuff based on font height
@@ -4953,7 +4959,7 @@ savesize        .word
         bit     ROMIN2          ; Bank ROM
 
         ldax    #vbl_iie_proc   ; default
-    IF bit subid : VC
+    IF bit params::subid : VC
         ;; Per Technical Note: Apple IIc #1: Mouse Differences on IIe and IIc
         ;; https://web.archive.org/web/2007/http://web.pdx.edu/~heiss/technotes/aiic/tn.aiic.1.htm
         inc     mouse_scale_x
@@ -4999,23 +5005,23 @@ savesize        .word
         ;; --------------------------------------------------
         ;; Mouse & Interrupts
 
-        ldx     slot_num
+        ldx     params::slot_num
         jsr     FindMouse       ; X = found slot, 0 if none
 
-    IF bit slot_num : NS        ; bit7 set if mouse is required
-        txa                     ; 0 if not found
+    IF bit params::slot_num : NS ; bit7 set if mouse is required
+        txa                      ; 0 if not found
       IF ZERO
         TAIL_CALL ExitWithCode, A=#MGTK::Error::no_mouse
       END_IF
     END_IF
 
-        stx     slot_num
+        stx     params::slot_num
 
         ;; Set flag - now too late to `AttachDriver`
         sec
         ror     desktop_initialized_flag
 
-        ldy     slot_num
+        ldy     params::slot_num
     IF ZERO
       IF bit use_interrupts : NS
         asl                     ; A = $00
@@ -5023,13 +5029,14 @@ savesize        .word
       END_IF
     END_IF
 
-        lda     slot_num
+        ;; Write results back to call parameters
+        lda     params::slot_num
         ldx     use_interrupts
-        .assert use_interrupts = slot_num + 1, error, "params must be adjacent"
+        .assert params::use_irq = params::slot_num + 1, error, "params must be adjacent"
         CALL    store_ax_at_params_y, Y=#params::slot_num - params
 
     IF bit use_interrupts : NS
-      IF bit op_sys : NS
+      IF bit is_prodos_flag : NS
         MLI_CALL ALLOC_INTERRUPT, alloc_interrupt_params
       END_IF
     END_IF
@@ -5069,18 +5076,19 @@ savesize        .word
         DEFINE_ALLOC_INTERRUPT_PARAMS alloc_interrupt_params, InterruptHandler
         DEFINE_DEALLOC_INTERRUPT_PARAMS dealloc_interrupt_params
 
-
+;;; Inputs: A = `StartDeskTop`'s `use_irq` parameter
 .proc SetIRQMode
+        pha
         lda     #0
         sta     always_handle_irq
 
-        lda     use_interrupts
+        pla
         beq     irts
         ldy     #$80
 
         cmp     #1
         beq     irq_on
-        cmp     #3
+        cmp     #3              ; undocumented behavior
         bne     irq_err
 
         sty     always_handle_irq
@@ -5092,8 +5100,8 @@ irq_err:
         TAIL_CALL ExitWithCode, A=#MGTK::Error::invalid_irq_setting
 .endproc ; SetIRQMode
 
+;;; Inputs: A = `StartDeskTop`'s `op_sys` parameter (with Z set appropriately)
 .proc SetOpSys
-        lda     op_sys
         beq     is_prodos
         lsr
         beq     is_pascal
@@ -5102,8 +5110,8 @@ irq_err:
 
 is_prodos:
         lda     #$80
-        sta     op_sys
 is_pascal:
+        sta     is_prodos_flag
         rts
 .endproc ; SetOpSys
 
@@ -5115,7 +5123,7 @@ is_pascal:
         CALL    CallMouse, Y=#SERVEMOUSE
 
     IF bit use_interrupts : NS
-      IF bit op_sys : NS
+      IF bit is_prodos_flag : NS
         copy8   alloc_interrupt_params::int_num, dealloc_interrupt_params::int_num
         MLI_CALL DEALLOC_INTERRUPT, dealloc_interrupt_params
       END_IF

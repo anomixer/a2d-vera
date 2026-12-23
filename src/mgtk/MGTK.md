@@ -686,6 +686,8 @@ Parameters:
 .word       savesize        bytes
 ```
 
+> NOTE: In the implementation, the `use_interrupts` flag can be set to 3 to both request interrupts and mark all interrupts as handled, regardless of what the `ServeMouse` firmware call returns.
+
 #### StopDeskTop ($1E)
 Deallocates interrupt, hides cursor
 
