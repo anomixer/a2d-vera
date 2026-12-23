@@ -126,9 +126,13 @@ Typically used when a 16-bit value is stored in two tables, e.g. `copylohi table
 
 Perform a 16-bit unsigned compare. Sets `C` (for ordering) but *not* `Z` (for equality).
 
+If any argument uses indirect indexed addressing mode (i.e. `(zp),y`), the Y register is incremented between processing the low and high bytes.
+
 ### `scmp16 arg1, arg2`
 
 Perform a 16-bit signed compare. Sets `N` (for ordering) but *not* `C` or `Z`.
+
+If any argument uses indirect indexed addressing mode (i.e. `(zp),y`), the Y register is incremented between processing the low and high bytes.
 
 ### `ecmp16 arg1, arg2`
 

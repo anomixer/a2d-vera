@@ -213,7 +213,7 @@ StartDeskTop    = $1D           ; Inits state, registers interrupt handler, draw
 ;;; .byte       machine         ROM FBB3 ($06 = IIe or later)
 ;;; .byte       subid           ROM FBC0 ($EA = IIe, $E0 = IIe enh/IIgs, $00 = IIc/IIc+)
 ;;; .byte       op_sys          0=ProDOS, 1=Pascal
-;;; .byte       slot_num        Mouse slot, 0 = search (will be filled in)
+;;; .byte       slot_num        Mouse slot, 0 = search (will be filled in), bit7=required
 ;;; .byte       use_interrupts  0=passive, 1=interrupt
 ;;; .addr       sysfontptr
 ;;; .addr       savearea        buffer for saving screen data (e.g. behind menus)
@@ -782,6 +782,7 @@ event_size                      = 5        ; any kind of event
         font_too_big    = $83
 
         invalid_op_sys          = $90
+        ;; $91 unused; was for "mouse not in requested slot"
         no_mouse                = $92
         invalid_irq_setting     = $93
         invalid_hook            = $94
