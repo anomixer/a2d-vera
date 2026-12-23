@@ -35,7 +35,7 @@ desktop_grafport:        .tag   MGTK::GrafPort
 machine:        .byte   $06     ; ROM FBB3 ($06 = IIe or later)
 subid:          .byte   $EA     ; ROM FBC0 ($EA = IIe, $E0 = IIe enh/IIgs, $00 = IIc/IIc+)
 op_sys:         .byte   0       ; 0=ProDOS
-slot_num:       .byte   0       ; Mouse slot, 0 = search
+slot_num:       .byte   0       ; Mouse slot, 0 = search, bit7=0 = not required
 use_interrupts: .byte   0       ; 0=passive
 systextfont:    .addr   DEFAULT_FONT
 savearea:       .addr   SAVE_AREA_BUFFER

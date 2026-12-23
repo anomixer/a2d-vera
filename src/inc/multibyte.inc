@@ -596,7 +596,7 @@
 ;;; Unsigned compare 16-bit values - test C (BCC/BCS) for ordering
 ;;; WARNING: Z (for equality) is NOT set per CMP; use ecmp16 if needed.
 ;;;    ucmp16 arg1, arg2
-;;; Supports all non-indirect addressing modes.
+;;; Supports all non-indirect addressing modes, plus indirect indexed (i.e. `(zp),y`).
 .macro ucmp16 arg1, arg2, arg3, arg4
     .if _is_register {arg2}
         ucmp16 {arg1,arg2}, {arg3}, {arg4}
@@ -609,6 +609,11 @@
 
         _op_lo  lda, {arg1}
         _op_lo  cmp, {arg2}
+
+    .if _is_indirect_indexed {arg1} || _is_indirect_indexed {arg2}
+        iny
+    .endif
+
         _op_hi  lda, {arg1}
         _op_hi  sbc, {arg2}
 .endmacro
@@ -617,7 +622,7 @@
 ;;; (http://6502.org/tutorials/compare_beyond.html#6)
 ;;; WARNING: C (for ordering) and Z (for equality) are NOT set per CMP.
 ;;;    scmp16 arg1, arg2
-;;; Supports all non-indirect addressing modes.
+;;; Supports all non-indirect addressing modes, plus indirect indexed (i.e. `(zp),y`).
 ;;; NOTE: Some callers rely on A's bit7 implicitly matching result in N.
 .macro scmp16 arg1, arg2, arg3, arg4
         .local @skip
@@ -640,6 +645,10 @@
         .exitmacro
     .endif
         .assert .blank({arg3}) && .blank({arg4}), error, "extra parameters"
+
+    .if _is_indirect_indexed {arg1} || _is_indirect_indexed {arg2}
+        .error "ecmp16: indirect indexed i.e. (zp),y not supported"
+    .endif
 
         ;; Note that high bytes are compared before low bytes because
         ;; of the early exit when not equal - we want the high byte to
