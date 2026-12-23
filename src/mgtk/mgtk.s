@@ -5153,39 +5153,16 @@ routine_ptr     .addr
         END_PARAM_BLOCK
 
         lda     params::hook_id
-        cmp     #1
-        bne     :+
-
-        lda     params::routine_ptr+1
-        bne     clear_before_events_hook
-        sta     before_events_hook+1
-        lda     params::routine_ptr
-        sta     before_events_hook
+    IF A = #1
+        copy16  params::routine_ptr, before_events_hook
         rts
+    END_IF
 
-:       cmp     #2
-        bne     invalid_hook
-
-        lda     params::routine_ptr+1
-        bne     clear_after_events_hook
-        sta     after_events_hook+1
-        lda     params::routine_ptr
-        sta     after_events_hook
+    IF A = #2
+        copy16  params::routine_ptr, after_events_hook
         rts
+    END_IF
 
-clear_before_events_hook:
-        lda     #0
-        sta     before_events_hook
-        sta     before_events_hook+1
-        rts
-
-clear_after_events_hook:
-        lda     #0
-        sta     after_events_hook
-        sta     after_events_hook+1
-        rts
-
-invalid_hook:
         TAIL_CALL ExitWithCode, A=#MGTK::Error::invalid_hook
 .endproc ; SetUserHookImpl
 
