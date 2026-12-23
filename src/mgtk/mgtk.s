@@ -5909,21 +5909,10 @@ set_x:  stax    current_penloc_x
         jmp     DrawTextImpl
 .endproc ; DrawText
 
-        ;; Prepare $A1,$A2 as params for TextWidth/DrawText call
-        ;; ($A3 is length)
+        ;; Prepare params for TextWidth/DrawText calls
 .proc PrepareTextParams
-        temp_ptr := $82
-
-        stax    temp_ptr
-        tay
-        iny
-        bne     :+
-        inx
-:       styx    MeasureText::data
-        ldy     #0
-        lda     (temp_ptr),y
-        sta     MeasureText::length
-        rts
+        stax    $A1
+        TAIL_CALL StringToText
 .endproc ; PrepareTextParams
 
 ;;; ============================================================
