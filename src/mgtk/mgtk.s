@@ -5715,6 +5715,8 @@ no_shortcut_width := offset_text
 
 active_menu:
         .addr   0
+menu_count:
+        .byte   0
 
         ;; Modified by `StartDeskTopImpl`
         DEFINE_RECT menu_bar_rect, AS_WORD{-1}, AS_WORD{-1}, kScreenWidth, $C
@@ -5756,7 +5758,7 @@ mark_text:
 ;;; ZP Usage
 
         menu_index        := $A7
-        menu_count        := $A8
+        ;; $A8 - unused
         menu_item_index   := $A9
         menu_item_count   := $AA
         menu_ptr          := $AB
@@ -5793,15 +5795,6 @@ name       .addr
         END_PARAM_BLOCK
 
 ;;; ============================================================
-
-.proc GetMenuCount
-        copy16  active_menu, $82
-        ldy     #0
-        lda     ($82),y
-        sta     menu_count
-        rts
-.endproc ; GetMenuCount
-
 
 ;;; Input: X = menu index
 .proc GetMenu
@@ -5948,14 +5941,18 @@ need_savebehind:
         temp      := $82
         max_width := $C5
 
+        ;; Persistent state
         copy16  params_addr, active_menu
+        ldy     #0
+        copy8   (params_addr),y, menu_count
 
+        ;; Draw menu bar, and compute metrics for each menu/menu item
+        ;; Also used as an entry point for `DrawMenu` call.
 draw_menu:
         lda     #0
         sta     savebehind_usage
         sta     savebehind_usage+1
 
-        jsr     GetMenuCount    ; into menu_count
         jsr     SaveParamsAndStack ; restored by call below
         jsr     SetStandardPort
 
@@ -6144,7 +6141,6 @@ filler: ldx     menu_item_index
 .proc FindMenu
         sta     find_mode
 
-        jsr     GetMenuCount
         ldx     #0
     DO
         jsr     GetMenu         ; X is menu index
@@ -6418,7 +6414,6 @@ menu_id    .byte
 menu_item  .byte
         END_PARAM_BLOCK
 
-        jsr     GetMenuCount
         jsr     SaveParamsAndStack ; restored by calls below
         jsr     SetStandardPort
 
@@ -6527,19 +6522,20 @@ event_loop_recheck:
 
         ;; --------------------
 
-    IF A NOT_IN #MGTK::EventKind::drag, #MGTK::EventKind::no_event
-        jmp     event_loop
-    END_IF
-
+    IF A IN #MGTK::EventKind::drag, #MGTK::EventKind::no_event
         ;; Was there a move?
         ldx     #kLastCursorPosLen-1
-    DO
-        lda     cursor_pos,x
-        cmp     last_cursor_pos,x
-        bne     :+
-    WHILE dex : POS
-        jmp     event_loop      ; no move, ignore
-:
+      DO
+        IF u8 cursor_pos,x <> last_cursor_pos,x \
+          GOTO moved
+      WHILE dex : POS
+    END_IF
+
+        ;; No move or other event kind
+        jmp     event_loop
+
+        ;; --------------------
+moved:
         ;; Moved - mouse pos dominates
         MGTK_CALL MGTK::MoveTo, mouse_state
         MGTK_CALL MGTK::InRect, menu_bar_rect
@@ -6619,9 +6615,12 @@ imi_change:
         ;; --------------------------------------------------
 
 close_menu:
-        lda     cur_hilited_menu_item
-        jeq     HideMenu        ; unhilite menu bar item
+    IF u8 cur_hilited_menu_item = #0
+        ;; Hide menu and unhilite menu bar item
+        TAIL_CALL HideMenu
+    END_IF
 
+        ;; Hide menu but leave menu bar item hilite
         ldx     menu_index
         jsr     GetMenu
         jsr     SetStandardPort
