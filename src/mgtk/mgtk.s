@@ -3833,8 +3833,7 @@ poly_maxima_xh_table:
         sta     current_grafport,x
     WHILE dex : POS
 
-        ldax    #saved_port
-        jsr     assign_and_prepare_port
+        CALL    assign_and_prepare_port, AX=#saved_port
 
         copy8   #$7F, fill_eor_mask
         jsr     PaintRectImpl
@@ -5367,38 +5366,35 @@ ycoord  .word
         php
         sei
         lda     params::kind
-        bmi     event_ok
 
-        cmp     #MGTK::EventKind::update
-        bcs     bad_event
-        cmp     #MGTK::EventKind::key_down
-        beq     event_ok
+        ;; If kind >= 128 it's a custom event, pass it through.
+    IF NC
+        ;; Validate standard events.
 
-        ldx     params::xcoord
-        ldy     params::xcoord+1
-        lda     params::ycoord
-        jsr     SetMouseCoords
+        IF A >= #MGTK::EventKind::update \
+          GOTO bad_event
+
+      IF A <> #MGTK::EventKind::key_down
+        CALL    SetMouseCoords, XY=params::xcoord, A=params::ycoord
         jsr     SetMousePos
+      END_IF
+    END_IF
 
-event_ok:
-        jsr     PutEvent
+        jsr     AllocEvent
         bcs     no_room
         tax
 
         ldy     #0
-:       lda     (params_addr),y
-        sta     eventbuf,x
-        inx
-        iny
-        cpy     #MGTK::short_event_size
-        bne     :-
+    DO
+        copy8   (params_addr),y, eventbuf,x
+    WHILE inx : iny : Y <> #MGTK::short_event_size
 
         plp
         rts
 
 bad_event:
         lda     #MGTK::Error::invalid_event
-        bmi     error_return
+        bmi     error_return    ; always
 
 no_room:
         lda     #MGTK::Error::event_queue_full
@@ -5435,7 +5431,7 @@ error_return:
 
 
 .params input
-state:  .byte   0
+kind:   .byte   0
 
 key        := *
 kmods      := * + 1
@@ -5448,12 +5444,13 @@ modifiers  := * + 3
 .endparams
 
 .proc CheckEventsImpl
-        bit     use_interrupts
-        bpl     irq_entry
-        TAIL_CALL ExitWithCode, A=#MGTK::Error::irq_in_use
+        IF bit use_interrupts : NS THEN \
+          TAIL_CALL ExitWithCode, A=#MGTK::Error::irq_in_use
 
+;;; Entry point from interrupt handler
 irq_entry:
-        sec                     ; called from interrupt handler
+
+        sec
         jsr     CallBeforeEventsHook
         bcc     end
 
@@ -5487,11 +5484,9 @@ irq_entry:
         jsr     CheckActivateMouseKeys
         bcc     end
 
-        lda     input::modifiers
-        sta     input::kmods
-        lda     #MGTK::EventKind::key_down
-        sta     input::state
-        bne     put_key_event   ; always
+        copy8   input::modifiers, input::kmods
+        copy8   #MGTK::EventKind::key_down, input::kind
+        bne     put_event       ; always
 
         ;; --------------------------------------------------
         ;; Mouse event?
@@ -5501,22 +5496,22 @@ mouse:
         lda     input::modifiers
         beq     :+
         lda     #MGTK::EventKind::apple_key
-        bne     set_state       ; always
+        bne     set_kind        ; always
 
 :       lda     #MGTK::EventKind::button_down
-        bne     set_state       ; always
+        bne     set_kind        ; always
 
 up:     bit     mouse_status
         bvc     end
         lda     #MGTK::EventKind::button_up
 
-set_state:
-        sta     input::state
+set_kind:
+        sta     input::kind
 
         COPY_BYTES 3, cursor_pos, input::key
 
-put_key_event:
-        jsr     PutEvent
+put_event:
+        jsr     AllocEvent
         tax                     ; X = offset in `eventbuf`
         ldy     #0
     DO
@@ -5551,27 +5546,24 @@ body:                           ; returned by GetIntHandler
         COPY_BYTES 9, $82, int_stash_zp ; preserve 9 bytes of ZP
 
         CALL    CallMouse, Y=#SERVEMOUSE
-        bcs     :+
+    IF CC
         jsr     CheckEventsImpl::irq_entry
         clc
-:
-        bit     always_handle_irq
-        bpl     :+
-        clc                     ; carry clear if interrupt handled
+    END_IF
 
-:       COPY_BYTES 9, int_stash_zp, $82 ; restore ZP
+        IF bit always_handle_irq : NS THEN \
+          clc                   ; carry clear if interrupt handled
+
+        COPY_BYTES 9, int_stash_zp, $82 ; restore ZP
 
         lda     LOWSCR          ;  restore soft switches
         sta     CLR80STORE
-        lda     int_stash_rdpage2
-    IF NS
-        lda     HISCR
-    END_IF
 
-        lda     int_stash_rd80store
-    IF NS
-        sta     SET80STORE
-    END_IF
+        IF lda int_stash_rdpage2 : NS THEN \
+          lda HISCR
+
+        IF lda int_stash_rd80store : NS THEN \
+          sta SET80STORE
 
         rts
 .endproc ; InterruptHandler
@@ -5584,25 +5576,24 @@ body:                           ; returned by GetIntHandler
 .endproc ; GetIntHandlerImpl
 
 ;;; ============================================================
-;;; FlushEvents
-
-;;; This is called during init by the DAs, just before
-;;; entering the event loop.
+;;; Event Queue
 
 eventbuf_tail:  .byte   0
 eventbuf_head:  .byte   0
 
 kEventBufSize   = 33              ; max # of events in queue
 
-eventbuf:
-        .scope  eventbuf
+.params eventbuf
         kind      := *
         key       := *+1
         modifiers := *+2
         window_id := *+1
-.endscope ; eventbuf
 
-        .res    kEventBufSize*MGTK::short_event_size
+        .res    mgtk::kEventBufSize*MGTK::short_event_size
+.endparams
+
+;;; ============================================================
+;;; FlushEvents
 
 .proc FlushEventsImpl
         php
@@ -5614,8 +5605,11 @@ eventbuf:
         rts
 .endproc ; FlushEventsImpl
 
-        ;; called during PostEvent and a few other places
-.proc PutEvent
+;;; ============================================================
+
+;;; Get offset for new event in queue
+;;; Output: C=0, A=offset into queue on success; C=1 on failure
+.proc AllocEvent
         lda     eventbuf_head   ; if head is not at end, advance
 
     IF A = #(kEventBufSize-1)*MGTK::short_event_size
@@ -5628,9 +5622,10 @@ eventbuf:
         beq     rts_with_carry_set
         sta     eventbuf_head           ; nope, maybe next time
         clc
-.endproc ; PutEvent
+.endproc ; AllocEvent
 
 rts_with_carry_set:
+        ;; TODO: Restore `sec` that was deleted here in c0633cc
         rts
 
         ;; called during GetEvent
@@ -5718,8 +5713,6 @@ sysfont_height:     .byte   0
 ;;; accommodate this, and the right padding is therefore the same.
 no_shortcut_width := offset_text
 
-
-
 active_menu:
         .addr   0
 
@@ -5759,13 +5752,15 @@ mark_text:
         .byte   1              ; length
         .byte   $1D
 
+;;; ============================================================
+;;; ZP Usage
+
         menu_index        := $A7
         menu_count        := $A8
         menu_item_index   := $A9
         menu_item_count   := $AA
         menu_ptr          := $AB
         menu_item_ptr     := $AD
-
 
         PARAM_BLOCK curmenu, $AF
         ;; Public members
@@ -5797,6 +5792,7 @@ shortcut2  .byte
 name       .addr
         END_PARAM_BLOCK
 
+;;; ============================================================
 
 .proc GetMenuCount
         copy16  active_menu, $82
@@ -5930,6 +5926,8 @@ set_x:  stax    current_penloc_x
         rts
 .endproc ; PrepareTextParams
 
+;;; ============================================================
+
 .proc GetAndReturnEvent
         PARAM_BLOCK event, $82
 kind       .byte
@@ -5943,7 +5941,7 @@ modifiers  .byte
         END_PARAM_BLOCK
 
         MGTK_CALL MGTK::GetEvent, event
-        RETURN  A=event
+        RETURN  A=event::kind
 .endproc ; GetAndReturnEvent
 
 
@@ -6003,8 +6001,7 @@ draw_menu:
         .assert MGTK::MenuOpt::item_is_filler = V_FLAG_MASK, error, "bad constant"
         bvs     filler          ; bit 6 - is filler
 
-        ldax    curmenuitem::name
-        jsr     DoMeasureText
+        CALL    DoMeasureText, AX=curmenuitem::name
         stax    temp
 
         lda     curmenuitem::options
@@ -6079,8 +6076,7 @@ filler: ldx     menu_item_index
 
         jsr     PutMenu
 
-        ldax    curmenu::title
-        jsr     DrawText
+        CALL    DrawText, AX=curmenu::title
         jsr     GetMenuAndMenuItem
 
         ldax    current_penloc_x
@@ -6089,8 +6085,7 @@ filler: ldx     menu_item_index
 
         jsr     PutMenu
 
-        ldax    #kMenuBarItemSpacing
-        jsr     AdjustXPos
+        CALL    AdjustXPos, AX=#kMenuBarItemSpacing
 
         ldx     menu_index
     WHILE inx : X <> menu_count
@@ -6115,7 +6110,7 @@ filler: ldx     menu_item_index
 .endproc ; GetMenuAndMenuItem
 
 
-        ;; Fills rect (params at X,A) then inverts border
+        ;; Fills rect (params at A,X) then inverts border
 .proc FillAndFrameRect
         stax    fill_params
         stax    draw_params
@@ -7509,7 +7504,7 @@ end:    rts
 .endproc ; TopWindow
 
         ;; Look up next window in chain. $A9/$AA will point at
-        ;; window params block (also returned in X,A).
+        ;; window params block (also returned in A,X).
 .proc NextWindow
         copy16  window, previous_window
         ldy     #MGTK::Winfo::nextwinfo+1
@@ -7550,7 +7545,7 @@ return_window:
 
 
         ;; Look up window state by id (in $82); $A9/$AA will point at
-        ;; winfo (also X,A).
+        ;; winfo (also A,X).
 .proc WindowById
         jsr     TopWindow
         beq     end
@@ -7563,7 +7558,7 @@ end:    rts
 .endproc ; WindowById
 
         ;; Look up window state by id (in $82); $A9/$AA will point at
-        ;; winfo (also X,A).
+        ;; winfo (also A,X).
         ;; This will exit the MGTK call directly (restoring stack, etc)
         ;; if the window is not found.
 .proc WindowByIdOrExit
@@ -7769,8 +7764,7 @@ preserve_content:
         jsr     CenterTitleText
 
         inc16   current_penloc_y ; bias glyphs downwards
-        ldax    current_winfo::title
-        jsr     DrawText
+        CALL    DrawText, AX=current_winfo::title
 
 no_titlebar:
         jsr     GetWindow
@@ -8092,8 +8086,7 @@ DrawWinframe := DrawOrEraseWinFrameImpl::draw
         text_width = $82
 
         ;; Measure title into `text_width`
-        ldax    current_winfo::title
-        jsr     DoMeasureText
+        CALL    DoMeasureText, AX=current_winfo::title
         stax    text_width
 
         ;; Y,X = midpoint of window
@@ -8891,7 +8884,7 @@ matched_target:
         jsr     FlushEventsImpl
 
         ;; Update for the desktop
-        jsr     PutEvent
+        jsr     AllocEvent
         bcs     plp_ret
         tax
         lda     #MGTK::EventKind::update
@@ -8906,7 +8899,7 @@ matched_target:
 :       jsr     NextWindow
         bne     :-
 
-loop:   jsr     PutEvent
+loop:   jsr     AllocEvent
         bcs     plp_ret
         tax
 
@@ -8922,8 +8915,7 @@ loop:   jsr     PutEvent
         sta     $82
         jsr     WindowById
 
-        ldax    previous_window
-        jsr     GetWindow::get_from_ax
+        CALL    GetWindow::get_from_ax, AX=previous_window
         jmp     loop
 
 plp_ret:
