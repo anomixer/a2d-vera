@@ -5621,10 +5621,11 @@ kEventBufSize   = 33              ; max # of events in queue
         beq     rts_with_carry_set
         sta     eventbuf_head           ; nope, maybe next time
         clc
+        rts
 .endproc ; AllocEvent
 
 rts_with_carry_set:
-        ;; TODO: Restore `sec` that was deleted here in c0633cc
+        sec
         rts
 
         ;; called during GetEvent
