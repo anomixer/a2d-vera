@@ -6421,7 +6421,6 @@ menu_item  .byte
         sta     cur_open_menu_id
         sta     cur_hilited_menu_item
         sta     was_in_menu_flag
-        sta     movement_cancel
 
         ;; Initiated with mouse or keyboard?
         bit     kbd_mouse_state
@@ -6463,48 +6462,20 @@ event_loop_recheck:
 
     IF A = #MGTK::EventKind::key_down
         ;; Set up `sel_menu_*`
-        lda     menu_index    ; TODO: Verify this is valid
-        sta     sel_menu_index
-        sta     last_menu_index
-        lda     cur_hilited_menu_item
-        sta     sel_menu_item_index
+        copy8   menu_index, sel_menu_index
+        copy8   cur_hilited_menu_item, sel_menu_item_index
 
         ;; Process the key
-        lda     GetAndReturnEvent::event::modifiers
-        sta     menu_key_modifiers
-        lda     GetAndReturnEvent::event::key
         jsr     HandleMenuKey
 
         ;; Done?
-      IF bit movement_cancel : NS
-        ;; Menu selection or cancel
-        jsr     close_menu
-        jsr     RestoreParamsAndStack
-
-        lda     sel_menu_item_index
-       IF ZERO
-        ;; Cancel - just exit with 0,0
-        tax
-        jmp     store_ax_at_params
-       END_IF
-
-        ldx     sel_menu_index
-        jsr     GetMenu
-        lda     curmenu::menu_id
-        pha                     ; A = menu id
-        ldx     cur_hilited_menu_item ; left non-zero if selected
-       IF ZERO
-        sta     HiliteMenuImpl::menu_param
-        jsr     HiliteMenuImpl
-       END_IF
-        pla                     ; A = menu id
-        ldx     sel_menu_item_index
-        jmp     store_ax_at_params
+      IF NS
+        TAIL_CALL handle_click
       END_IF
 
         ;; Did `sel_menu_index` change?
         ldx     sel_menu_index
-      IF X <> last_menu_index
+      IF X <> menu_index
         copy8   #0, cur_hilited_menu_item
         jsr     GetMenu         ; X = index
         lda     curmenu::menu_id
@@ -6514,7 +6485,7 @@ event_loop_recheck:
         ;; Did `sel_menu_item_index` change?
         ldx     sel_menu_item_index
       IF X <> cur_hilited_menu_item
-        jmp     imi_change
+        jmp     imi_change      ; X = index
       END_IF
 
         jmp     event_loop
@@ -6630,27 +6601,20 @@ close_menu:
 
         ;; Keyboard navigation of menu
 .proc HandleMenuKey
-        pha
         ldx     sel_menu_index
         jsr     GetMenu
-        pla
+
+        lda     GetAndReturnEvent::event::key
 
     IF A = #CHAR_ESCAPE
         ;; Escape - exit menu loop with no selection
-        lda     #0
-        sta     sel_menu_index
-        sta     sel_menu_item_index
-        sta     cur_hilited_menu_item ; ignore it
-        lda     #$80
-        sta     movement_cancel
-        rts
+        copy8   #0, cur_hilited_menu_item ; ignore it
+        RETURN  A=#$80
     END_IF
 
     IF A = #CHAR_RETURN
         ;; Return - exit menu loop with selection
-        lda     #$80
-        sta     movement_cancel
-        rts
+        RETURN  A=#$80
     END_IF
 
     IF A = #CHAR_UP
@@ -6729,26 +6693,46 @@ zero:   lda     #0
 
         jsr     KbdMenuByShortcut
     IF CS
-        copy8   #$80, movement_cancel
-        copy8   #0, cur_hilited_menu_item ; ignore it
-    END_IF
+        ;; Exceptional case - during the menu loop, a keyboard shortcut
+        ;; was used.
 
+        ;; Don't return to the caller - we'll unwind things here.
+        pla
+        pla
+
+        ;; Hide the currently open menu (if any)
+        jsr     HideMenu        ; closes `cur_open_menu_id`
+
+        ;; Hilite the newly active menu (might flicker, that's OK),
+        ;; and convert the index into an ID which we need later.
         ldx     sel_menu_index
         jsr     GetMenu
+        jsr     HiliteMenu      ; uses `curmenu`
 
-finish: rts
+        ;; Balance the call from the start of `MenuSelectImpl`
+        jsr     RestoreParamsAndStack
+
+        ;; And return the menu ID/item index to the caller.
+        lda     curmenu::menu_id
+        ldx     sel_menu_item_index
+        jmp     store_ax_at_params
+
+    END_IF
+
+         ldx     sel_menu_index
+         jsr     GetMenu
+
+finish:
+
+        RETURN  A=#$00
 .endproc ; HandleMenuKey
 
+;;; Output: C=1 if a shortcut, C=0 otherwise
 .proc KbdMenuByShortcut
         sta     find_shortcut
-        lda     menu_key_modifiers
+        lda     GetAndReturnEvent::event::modifiers
         and     #3
         sta     find_options
-
-        lda     cur_open_menu_id
-        pha
-        lda     cur_hilited_menu_item
-        pha
 
         CALL    FindMenu, A=#kFindModeByShortcut
         beq     fail
@@ -6767,11 +6751,6 @@ finish: rts
         .byte   OPC_BCC         ; mask next byte (clc)
 
 fail:   clc
-        pla
-        sta     cur_hilited_menu_item
-        pla
-        sta     cur_open_menu_id
-        sta     find_menu_id
         rts
 .endproc ; KbdMenuByShortcut
 
@@ -6781,8 +6760,6 @@ fail:   clc
 sel_menu_index:
         .byte   0
 sel_menu_item_index:
-        .byte   0
-last_menu_index:
         .byte   0
 
 kLastCursorPosLen = 3           ; don't bother with Y high byte
@@ -10362,10 +10339,6 @@ kMouseKeysDeltaY = 4
 
         rts
 .endproc ; MousekeysInput
-
-;;; Referenced if a shortcut key is used while the menu is showing.
-menu_key_modifiers:
-        .byte   0
 
         ;; Set to true to force the return value of CheckIfChanged to true
         ;; during a tracking operation.
