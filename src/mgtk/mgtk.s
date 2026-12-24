@@ -4103,13 +4103,8 @@ mouse_x:        .word   0
 mouse_y:        .word   0
 mouse_status:   .byte   0       ; bit 7 = is down, bit 6 = was down, still down
 
-;;; -1 = 1:2 i.e. READMOUSE value is divided by 2
-;;;  0 = 1:1 i.e. READMOUSE value is used as is
-;;;  1 = 2:1 i.e. READMOUSE value is multiplied by 2
-;;;  2 = 4:1 i.e. READMOUSE value is multiplied by 4
-;;;  3 = 8:1 i.e. READMOUSE value is multiplied by 8
-
-mouse_scale_x:  .byte   1
+;;; -1 (255) ... 3; READMOUSE value multiplied by 2^scale (i.e. 1/2 ... 8)
+mouse_scale_x:  .byte   0
 mouse_scale_y:  .byte   0
 
 mouse_hooked_flag:              ; High bit set if mouse is "hooked", and calls
@@ -4895,6 +4890,7 @@ savesize        .word
         pla
         sta     save_p_reg
 
+        ;; default
         copy8   #$7F, standard_port::textback ; black on white
 
         copy16  params::sysfontptr, standard_port::textfont
@@ -4950,8 +4946,11 @@ savesize        .word
         ;; --------------------------------------------------
         ;; With ROM banked in, determine mouse scaling and VBL
 
-        ;; TODO: Really should init `mouse_scale_x`/`mouse_scale_y` here,
-        ;; in case `StartDeskTop` is used twice w/o reloading the binary.
+        ;; defaults
+        ldx     #0
+        stx     mouse_scale_y
+        inx
+        stx     mouse_scale_x
 
         bit     RDLCRAM
         php
