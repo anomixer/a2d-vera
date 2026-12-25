@@ -679,12 +679,14 @@ Parameters:
 .byte       machine         ROM FBB3 ($06 = IIe or later)
 .byte       subid           ROM FBC0 ($EA = IIe, $E0 = IIe enh/IIgs, $00 = IIc/IIc+)
 .byte       op_sys          0=ProDOS, 1=Pascal
-.byte       slot_num:       Mouse slot, 0 = search (will be filled in)
-.byte       use_interrupts  0=passive, 1=interrupt
+.byte       slot_num:       (in/out) Mouse slot, 0 = search (will be filled in)
+.byte       use_interrupts  (in/out) 0=passive, 1=interrupt (if no mouse, will be set to 0)
 .addr       sysfontptr
 .addr       savearea        buffer for saving screen data (e.g. behind menus)
 .word       savesize        bytes
 ```
+
+> NOTE: In the implementation, the `use_interrupts` flag can be set to 3 to both request interrupts and mark all interrupts as handled, regardless of what the `ServeMouse` firmware call returns.
 
 #### StopDeskTop ($1E)
 Deallocates interrupt, hides cursor
@@ -700,7 +702,9 @@ Parameters:
 ```
 
 #### AttachDriver ($20)
-Install pointer driver; A=0 on success, $95 if mouse disabled
+Install alternate pointer driver. Must be called before desktop is initialized.
+
+> WARNING: The implementation appears to have a bug where a needed flag is not set. As it is not used in the original MouseDesk/Apple II DeskTop code it is unclear when this issue may have been introduced.
 
 Parameters:
 ```
@@ -1035,7 +1039,7 @@ Returns `Error::window_obscured` if the content area of the window is completely
 #### SetWinPort ($3D)
 Update port of window
 
-> NOTE: The implementation does not match the parameters given below and may potentially be buggy. As it is not used in the original MouseDesk/Apple II DeskTop code it is unclear when this issue may have been introduced.
+> WARNING: The implementation does not match the parameters given below and may potentially be buggy. As it is not used in the original MouseDesk/Apple II DeskTop code it is unclear when this issue may have been introduced.
 
 Parameters:
 ```

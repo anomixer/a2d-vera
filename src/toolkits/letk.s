@@ -705,7 +705,7 @@ ret:    rts
         ldy     #LETK::LineEditRecord::caret_pos
         lda     (a_record),y
         rts
-.endproc
+.endproc ; _GetCaretPos
 
 ;;; ============================================================
 ;;; Clears and redraws text. The caret must be redrawn afterwards

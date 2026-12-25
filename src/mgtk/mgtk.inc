@@ -76,6 +76,8 @@
 ;;; Point       vertex2
 ;;; ...
 
+kMaxFontHeight = 16
+
 .struct Font
         fonttype        .byte   ; 0=regular, $80=double-width
         lastchar        .byte   ; char code of last character (usually $7F)
