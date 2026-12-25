@@ -476,19 +476,24 @@ done_keys:
 
         ;; Doubled if option selected
         CALL    ReadSetting, X=#DeskTopSettings::mouse_tracking
-    IF NOT_ZERO
+    IF A = #DeskTopSettings::kMouseTrackingFaster
         inc     scalemouse_params::x_exponent
         inc     scalemouse_params::y_exponent
+    ELSE_IF A = #DeskTopSettings::kMouseTrackingSlower
+        dec     scalemouse_params::x_exponent
+        dec     scalemouse_params::y_exponent
     END_IF
+
         ;; Also doubled if a IIc
     IF u8 ZIDBYTE = #0          ; ZIDBYTE=0 for IIc / IIc+
         inc     scalemouse_params::x_exponent
         inc     scalemouse_params::y_exponent
     END_IF
         MGTK_CALL MGTK::ScaleMouse, scalemouse_params
-        ;; --------------------------------------------------
 
+        ;; --------------------------------------------------
         ;; Is DeskTop available?
+
         CALL    GetFileInfo, AX=#str_desktop
         ror     desktop_available_flag ; bit7 = C (1=not available)
 
